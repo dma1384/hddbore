@@ -46,6 +46,7 @@
           '<span class="bh-meta">\uD83D\uDCC5 ' + HB.fmt.date(b.date) + '</span>' +
           (b.rig ? '<span class="bh-meta">\uD83D\uDE9C ' + HB.esc(b.rig) + '</span>' : '') +
           (b.operator ? '<span class="bh-meta">\uD83D\uDC64 ' + HB.esc(b.operator) + '</span>' : '') +
+          (b.ticket ? '<span class="bh-meta">\uD83C\uDFAB ' + HB.esc(b.ticket) + '</span>' : '') +
         '</div>' +
         '<div class="bh-progress">' +
           '<div class="progress big"><div class="progress-bar" style="width:' + p.pct + '%"></div></div>' +
@@ -105,6 +106,7 @@
           '<label class="field"><span>Customer</span><input class="input" id="bo-cust" value="' + HB.esc(b.customer) + '"></label>' +
           '<label class="field"><span>Site</span><input class="input" id="bo-site" value="' + HB.esc(b.site) + '"></label>' +
         '</div>' +
+        '<label class="field"><span>811 / One Call ticket #</span><input class="input" id="bo-ticket" value="' + HB.esc(b.ticket || '') + '" placeholder="before-you-dig ticket reference"></label>' +
         '<div class="grid2">' +
           '<label class="field"><span>Rig</span><input class="input" id="bo-rig" value="' + HB.esc(b.rig) + '"></label>' +
           '<label class="field"><span>Operator</span><input class="input" id="bo-op" value="' + HB.esc(b.operator) + '"></label>' +
@@ -121,6 +123,7 @@
         function save() {
           b.status = w.querySelector('#bo-status').value;
           b.customer = w.querySelector('#bo-cust').value.trim();
+          b.ticket = w.querySelector('#bo-ticket').value.trim();
           b.site = w.querySelector('#bo-site').value.trim();
           b.rig = w.querySelector('#bo-rig').value.trim();
           b.operator = w.querySelector('#bo-op').value.trim();
@@ -399,6 +402,7 @@
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
+  HB.remeasureUtils = function (b) { return remeasureUtilityStations(b); };
   function remeasureUtilityStations(b) {
     var n = 0;
     (b.utilities || []).forEach(function (ut) {
@@ -1262,6 +1266,7 @@
           '<button data-ms="street" class="' + (HB.store.data.settings.imagery === 'street' ? 'on' : '') + '">Street</button>' +
         '</div>' +
         '<button class="btn small ghost" id="map-follow">\u2316 Recentre on bore</button>' +
+        '<button class="btn small ghost' + (HB._mapEdit ? ' on' : '') + '" id="map-edit">\u270F Move points</button>' +
         '<label class="chk"><input type="checkbox" id="map-labels" checked> Labels</label>' +
       '</div>' +
       '<div id="map-host" class="map-host"></div>' +
@@ -1275,6 +1280,11 @@
       HB.viz.map(HB.$('#map-host'), b, true);
     });
     HB.$('#map-follow').onclick = function () { HB.viz.mapFollow(); };
+    HB.$('#map-edit').onclick = function () {
+      HB._mapEdit = !HB._mapEdit;
+      renderTab(b, 'map');
+      HB.toast(HB._mapEdit ? 'Edit mode: drag entry / exit / utility points to move them' : 'Edit mode off', 'info', 2500);
+    };
     HB.$('#map-labels').onchange = function (e) { HB.viz.mapLabels(e.target.checked); };
 
     // legend
@@ -1357,6 +1367,7 @@
         kv('Reamer \u2300', HB.fmt.dia(b.plan.reamerDiameter)) +
         kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
         kv('Product', HB.esc(b.plan.product || '\u2014')) +
+        kv('811 / One Call ticket', HB.esc(b.ticket || '\u2014')) +
       '</div>' +
       ((b.plan.entryGPS || b.plan.exitGPS)
         ? '<div class="rp-gps">GPS &mdash; entry: ' +

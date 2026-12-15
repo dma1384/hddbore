@@ -377,6 +377,16 @@ ok('angle readout toggle prefers percent', () => {
   HB.store.data.settings.anglePct = true;
 });
 
+ok('811 / One Call ticket flows to header and report', () => {
+  const b = HB.store.getBore(bore.id);
+  b.ticket = 'OC-12345';
+  HB.renderBore(b, { tab: 'plan' });
+  if (w.document.querySelector('#view').textContent.indexOf('OC-12345') < 0) throw new Error('ticket not in header');
+  HB.printBore(b);
+  if (w.document.querySelector('#report-root').textContent.indexOf('OC-12345') < 0) throw new Error('ticket not in PDF report');
+  b.ticket = '';
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

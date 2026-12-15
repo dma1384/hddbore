@@ -413,6 +413,7 @@
 
     var e = bore.plan.entryGPS, x = bore.plan.exitGPS;
     var bounds = [];
+    var edit = !!HB._mapEdit;   // drag entry/exit/utility points to move them
 
     var msgEl = HB.$('#map-msg');
 
@@ -449,11 +450,25 @@
         bounds.push(ll);
       });
 
-      // entry / exit markers
-      add(L.circleMarker([e.lat, e.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1 })
-        .addTo(map).bindTooltip('ENTRY', { direction: 'top' }));
-      add(L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#eb5757', fillOpacity: 1 })
-        .addTo(map).bindTooltip('EXIT \u00B7 cover ' + HB.fmt.len(bore.plan.exitDepth, bore.units, 2), { direction: 'top' }));
+      // entry / exit markers (draggable in edit mode)
+      var mkE = add(L.circleMarker([e.lat, e.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1, draggable: edit }).addTo(map));
+      mkE.bindTooltip('ENTRY', { direction: 'top' });
+      if (edit) mkE.on('dragend', function (ev) {
+        var ll = ev.target.getLatLng();
+        bore.plan.entryGPS = { lat: ll.lat, lng: ll.lng };
+        HB.remeasureUtils(bore);
+        HB.store.updateBore(bore);
+        HB.toast('Entry moved \u00B7 GPS + utility stations updated');
+      });
+      var mkX = add(L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#eb5757', fillOpacity: 1, draggable: edit }).addTo(map));
+      mkX.bindTooltip('EXIT \u00B7 cover ' + HB.fmt.len(bore.plan.exitDepth, bore.units, 2), { direction: 'top' });
+      if (edit) mkX.on('dragend', function (ev) {
+        var ll = ev.target.getLatLng();
+        bore.plan.exitGPS = { lat: ll.lat, lng: ll.lng };
+        HB.remeasureUtils(bore);
+        HB.store.updateBore(bore);
+        HB.toast('Exit moved \u00B7 utility stations updated');
+      });
 
       // utilities — coloured by clearance status, tap for the detail popup
       (bore.utilities || []).forEach(function (ut) {
@@ -462,7 +477,14 @@
         var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
         var c = G.utilityCover(bore, ut);
         var col = { ok: '#27ae60', low: '#f2994a', clash: '#eb5757', 'wrong-way': '#9b51e0' }[c.status] || ty.color;
-        var mk = add(L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1 }).addTo(map));
+        var mk = add(L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1, draggable: edit }).addTo(map));
+        if (edit) mk.on('dragend', function (ev) {
+          var g = ev.target.getLatLng();
+          ut.gps = { lat: g.lat, lng: g.lng };
+          HB.remeasureUtils(bore);
+          HB.store.updateBore(bore);
+          HB.toast(ut.name + ' moved \u00B7 station re-measured');
+        });
         mk.bindPopup('<b>' + ty.icon + ' ' + HB.esc(ut.name) + '</b><br>station ' + HB.fmt.len(ut.station, bore.units, 1) +
           '<br>depth ' + HB.fmt.dia(ut.depth) + ' · clearance ' + HB.fmt.len(c.clearance, bore.units, 2) +
           '<br><b>' + c.status.toUpperCase() + '</b>' + (ut.gps ? ' · \uD83D\uDCCD GPS located' : ''));

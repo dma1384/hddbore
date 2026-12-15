@@ -2099,6 +2099,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       date: (seed && seed.date) || new Date().toISOString().slice(0, 10),
       rig: (seed && seed.rig) || '',
       operator: (seed && seed.operator) || '',
+      ticket: (seed && seed.ticket) || '',
       status: 'planned',
       units: s.units,
       plan: {
@@ -2928,6 +2929,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           '<span class="bh-meta">\uD83D\uDCC5 ' + HB.fmt.date(b.date) + '</span>' +
           (b.rig ? '<span class="bh-meta">\uD83D\uDE9C ' + HB.esc(b.rig) + '</span>' : '') +
           (b.operator ? '<span class="bh-meta">\uD83D\uDC64 ' + HB.esc(b.operator) + '</span>' : '') +
+          (b.ticket ? '<span class="bh-meta">\uD83C\uDFAB ' + HB.esc(b.ticket) + '</span>' : '') +
         '</div>' +
         '<div class="bh-progress">' +
           '<div class="progress big"><div class="progress-bar" style="width:' + p.pct + '%"></div></div>' +
@@ -2987,6 +2989,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           '<label class="field"><span>Customer</span><input class="input" id="bo-cust" value="' + HB.esc(b.customer) + '"></label>' +
           '<label class="field"><span>Site</span><input class="input" id="bo-site" value="' + HB.esc(b.site) + '"></label>' +
         '</div>' +
+        '<label class="field"><span>811 / One Call ticket #</span><input class="input" id="bo-ticket" value="' + HB.esc(b.ticket || '') + '" placeholder="before-you-dig ticket reference"></label>' +
         '<div class="grid2">' +
           '<label class="field"><span>Rig</span><input class="input" id="bo-rig" value="' + HB.esc(b.rig) + '"></label>' +
           '<label class="field"><span>Operator</span><input class="input" id="bo-op" value="' + HB.esc(b.operator) + '"></label>' +
@@ -3003,6 +3006,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         function save() {
           b.status = w.querySelector('#bo-status').value;
           b.customer = w.querySelector('#bo-cust').value.trim();
+          b.ticket = w.querySelector('#bo-ticket').value.trim();
           b.site = w.querySelector('#bo-site').value.trim();
           b.rig = w.querySelector('#bo-rig').value.trim();
           b.operator = w.querySelector('#bo-op').value.trim();
@@ -3281,6 +3285,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
+  HB.remeasureUtils = function (b) { return remeasureUtilityStations(b); };
   function remeasureUtilityStations(b) {
     var n = 0;
     (b.utilities || []).forEach(function (ut) {
@@ -4144,6 +4149,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           '<button data-ms="street" class="' + (HB.store.data.settings.imagery === 'street' ? 'on' : '') + '">Street</button>' +
         '</div>' +
         '<button class="btn small ghost" id="map-follow">\u2316 Recentre on bore</button>' +
+        '<button class="btn small ghost' + (HB._mapEdit ? ' on' : '') + '" id="map-edit">\u270F Move points</button>' +
         '<label class="chk"><input type="checkbox" id="map-labels" checked> Labels</label>' +
       '</div>' +
       '<div id="map-host" class="map-host"></div>' +
@@ -4157,6 +4163,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       HB.viz.map(HB.$('#map-host'), b, true);
     });
     HB.$('#map-follow').onclick = function () { HB.viz.mapFollow(); };
+    HB.$('#map-edit').onclick = function () {
+      HB._mapEdit = !HB._mapEdit;
+      renderTab(b, 'map');
+      HB.toast(HB._mapEdit ? 'Edit mode: drag entry / exit / utility points to move them' : 'Edit mode off', 'info', 2500);
+    };
     HB.$('#map-labels').onchange = function (e) { HB.viz.mapLabels(e.target.checked); };
 
     // legend
@@ -4239,6 +4250,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         kv('Reamer \u2300', HB.fmt.dia(b.plan.reamerDiameter)) +
         kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
         kv('Product', HB.esc(b.plan.product || '\u2014')) +
+        kv('811 / One Call ticket', HB.esc(b.ticket || '\u2014')) +
       '</div>' +
       ((b.plan.entryGPS || b.plan.exitGPS)
         ? '<div class="rp-gps">GPS &mdash; entry: ' +
@@ -4754,6 +4766,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
     var e = bore.plan.entryGPS, x = bore.plan.exitGPS;
     var bounds = [];
+    var edit = !!HB._mapEdit;   // drag entry/exit/utility points to move them
 
     var msgEl = HB.$('#map-msg');
 
@@ -4790,11 +4803,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         bounds.push(ll);
       });
 
-      // entry / exit markers
-      add(L.circleMarker([e.lat, e.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1 })
-        .addTo(map).bindTooltip('ENTRY', { direction: 'top' }));
-      add(L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#eb5757', fillOpacity: 1 })
-        .addTo(map).bindTooltip('EXIT \u00B7 cover ' + HB.fmt.len(bore.plan.exitDepth, bore.units, 2), { direction: 'top' }));
+      // entry / exit markers (draggable in edit mode)
+      var mkE = add(L.circleMarker([e.lat, e.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1, draggable: edit }).addTo(map));
+      mkE.bindTooltip('ENTRY', { direction: 'top' });
+      if (edit) mkE.on('dragend', function (ev) {
+        var ll = ev.target.getLatLng();
+        bore.plan.entryGPS = { lat: ll.lat, lng: ll.lng };
+        HB.remeasureUtils(bore);
+        HB.store.updateBore(bore);
+        HB.toast('Entry moved \u00B7 GPS + utility stations updated');
+      });
+      var mkX = add(L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#eb5757', fillOpacity: 1, draggable: edit }).addTo(map));
+      mkX.bindTooltip('EXIT \u00B7 cover ' + HB.fmt.len(bore.plan.exitDepth, bore.units, 2), { direction: 'top' });
+      if (edit) mkX.on('dragend', function (ev) {
+        var ll = ev.target.getLatLng();
+        bore.plan.exitGPS = { lat: ll.lat, lng: ll.lng };
+        HB.remeasureUtils(bore);
+        HB.store.updateBore(bore);
+        HB.toast('Exit moved \u00B7 utility stations updated');
+      });
 
       // utilities — coloured by clearance status, tap for the detail popup
       (bore.utilities || []).forEach(function (ut) {
@@ -4803,7 +4830,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
         var c = G.utilityCover(bore, ut);
         var col = { ok: '#27ae60', low: '#f2994a', clash: '#eb5757', 'wrong-way': '#9b51e0' }[c.status] || ty.color;
-        var mk = add(L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1 }).addTo(map));
+        var mk = add(L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1, draggable: edit }).addTo(map));
+        if (edit) mk.on('dragend', function (ev) {
+          var g = ev.target.getLatLng();
+          ut.gps = { lat: g.lat, lng: g.lng };
+          HB.remeasureUtils(bore);
+          HB.store.updateBore(bore);
+          HB.toast(ut.name + ' moved \u00B7 station re-measured');
+        });
         mk.bindPopup('<b>' + ty.icon + ' ' + HB.esc(ut.name) + '</b><br>station ' + HB.fmt.len(ut.station, bore.units, 1) +
           '<br>depth ' + HB.fmt.dia(ut.depth) + ' · clearance ' + HB.fmt.len(c.clearance, bore.units, 2) +
           '<br><b>' + c.status.toUpperCase() + '</b>' + (ut.gps ? ' · \uD83D\uDCCD GPS located' : ''));

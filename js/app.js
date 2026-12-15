@@ -416,6 +416,7 @@
       date: (seed && seed.date) || new Date().toISOString().slice(0, 10),
       rig: (seed && seed.rig) || '',
       operator: (seed && seed.operator) || '',
+      ticket: (seed && seed.ticket) || '',
       status: 'planned',
       units: s.units,
       plan: {
