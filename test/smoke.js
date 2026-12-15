@@ -427,6 +427,35 @@ ok('utilities plot inside the profile (inches converted)', () => {
   });
 });
 
+ok('auto-avoid reroutes clashing utilities, never proximity-only ones', () => {
+  const b = HB.store.getBore(bore.id);
+  const origU = b.utilities, origT = b.plan.targets;
+  try {
+    const L = G.num(b.plan.horizontalLength, 0);
+    const horiz = L * 0.4;
+    const st = G.stationFromHorizontal(b.plan, horiz);
+    const D = G.plannedDepthAtStation(b.plan, st);
+    // clash (wrong-way under): utility 1 unit ABOVE the design path (depths in inches)
+    b.utilities = [{ id: 'u2', name: 'sewer', type: 'sewer', station: st, depth: (D + 1) * 12, crossing: 'under', cover: 1, diameter: 6, radius: 0 }];
+    b.plan.targets = [];
+    G.syncAutoTargets(b);
+    const auto = (b.plan.targets || []).filter((t) => t.auto === 'u2');
+    if (auto.length !== 1) throw new Error('auto-avoid target missing for clashing utility');
+    const at = G.plannedDepthAtStation(b.plan, G.stationFromHorizontal(b.plan, horiz));
+    if (Math.abs(at - auto[0].depth) > 0.01) throw new Error('design misses avoid depth: ' + at + ' vs ' + auto[0].depth);
+    const probe = { plan: b.plan, rods: [], units: b.units };   // design path, no actuals
+    const c2 = G.utilityCover(probe, b.utilities[0]);
+    if (c2.status === 'clash' || c2.status === 'wrong-way') throw new Error('still clashing after reroute: ' + c2.status);
+    // proximity-only: clearance fine, inside alert radius -> no reroute
+    b.utilities = [{ id: 'u3', name: 'deep', type: 'other', station: st, depth: (D - 3) * 12, crossing: 'under', cover: 1, diameter: 4, radius: 50, gps: G.stationToLatLng(b, st) }];
+    b.plan.targets = [];
+    G.syncAutoTargets(b);
+    if ((b.plan.targets || []).length) throw new Error('proximity-only utility must not reroute the path');
+  } finally {
+    b.utilities = origU; b.plan.targets = origT;
+  }
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

@@ -283,6 +283,7 @@
           b.plan[p === 'entry' ? 'entryGPS' : 'exitGPS'] = (isFinite(la) && isFinite(ln)) ? { lat: la, lng: ln } : null;
           HB.store.updateBore(b);
           remeasureUtilityStations(b);
+          G.syncAutoTargets(b);
           refreshPlanDerived(b);
         });
       });
@@ -307,6 +308,7 @@
         b.plan.horizontalLength = +HB.dist(m, b.units).toFixed(1);
         HB.store.updateBore(b);
         var n = remeasureUtilityStations(b);
+        G.syncAutoTargets(b);
         HB.renderTab(b, 'plan');
         HB.toast('Run length set from GPS' + (n ? ' \u00B7 ' + n + ' utilit' + (n === 1 ? 'y re-measured' : 'ies re-measured') : ''));
       } else HB.toast('Set both entry and exit GPS first', 'warn');
@@ -374,7 +376,8 @@
       var row = G.computeRods(b)[rod - 1];
       var over = maxB > 0 && row && row.planGrade != null && Math.abs(row.planGrade) > maxB;
       return '<div class="ut-item"><div class="ut-main">' +
-        '<div class="ut-name">' + HB.esc(x.name) + ' <span class="ut-type">' + HB.esc(x.type) + '</span></div>' +
+        '<div class="ut-name">' + HB.esc(x.name) + ' <span class="ut-type">' + HB.esc(x.type) + '</span>' +
+        (x.auto ? ' <span class="ut-type" title="Auto-reroute holding the cover gap — delete to override">auto-avoid</span>' : '') + '</div>' +
         '<div class="ut-sub">' + HB.fmt.len(x.horiz, b.units, 1) + ' from entry \u00B7 required ' + HB.fmt.len(x.depth, b.units, 2) +
         ' \u00B7 design ' + HB.fmt.len(planned, b.units, 2) + ' at rod ' + rod +
         (over ? ' \u00B7 <b style="color:#eb5757">\u26A0 pitch over max bend</b>' : '') +
@@ -489,6 +492,19 @@
         overRods.map(function (r) { return r.n; }).join(', ') + ' exceed max rod bend (' + HB.fmt.pct(maxBend2, 1) +
         ') on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
     }
+    var proxHits = (b.utilities || []).map(function (ut) { return { ut: ut, pr: G.utilityProximity(b, ut) }; })
+      .filter(function (x) { return x.pr && x.pr.hit; });
+    if (proxHits.length) {
+      check += '<div class="bend-warn">\u26A0 Inside alert radius (no reroute): ' +
+        proxHits.map(function (x) { return HB.esc(x.ut.name); }).join(', ') +
+        ' \u2014 verify locate and depth before drilling.</div>';
+    }
+    var autos = (b.plan.targets || []).filter(function (t) { return t.auto; });
+    if (autos.length) {
+      check += '<div class="hint" style="margin:6px 0 0">Auto-avoid reroutes holding cover: ' +
+        autos.map(function (t) { return HB.esc(t.name); }).join(', ') +
+        ' \u2014 edit the utility (cover/depth/side) or delete the auto target to change them.</div>';
+    }
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
@@ -505,7 +521,7 @@
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
-  HB.remeasureUtils = function (b) { return remeasureUtilityStations(b); };
+  HB.remeasureUtils = function (b) { var n = remeasureUtilityStations(b); G.syncAutoTargets(b); return n; };
   function remeasureUtilityStations(b) {
     var n = 0;
     (b.utilities || []).forEach(function (ut) {
@@ -543,6 +559,7 @@
         }
       }
       var n = remeasureUtilityStations(b);
+      G.syncAutoTargets(b);
       HB.store.updateBore(b);
       HB.toast((which === 'entry' ? 'Entry' : 'Exit') + ' GPS set (\u00B1' + Math.round(pos.coords.accuracy) + ' m)' +
         (bits.length ? ' \u00B7 auto-plan: ' + bits.join(', ') : '') +
@@ -905,8 +922,9 @@
         gps: utGps
       });
       b.utilities.sort(function (x, y) { return x.station - y.station; });
+      var chAdd = G.syncAutoTargets(b);
       HB.store.updateBore(b);
-      HB.toast('Utility added');
+      HB.toast('Utility added' + (chAdd.length ? ' · path rerouted to hold cover at ' + chAdd.join(', ') : ''));
       renderTab(b, 'utilities');
     };
 
@@ -966,6 +984,9 @@
     });
 
     HB.on(host, 'click', '[data-ut-del]', function (e, t) {
+      var delId = t.dataset.utDel;
+      b.utilities = b.utilities.filter(function (x) { return x.id !== delId; });
+      b.plan.targets = (b.plan.targets || []).filter(function (x) { return x.auto !== delId; });
       e.stopPropagation();
       var id = t.dataset.utDel;
       b.utilities = b.utilities.filter(function (u) { return u.id !== id; });
@@ -1037,9 +1058,11 @@
               if (m != null) ut.station = +m.toFixed(1);
             }
             b.utilities.sort(function (x, y) { return x.station - y.station; });
+            var chEdit = G.syncAutoTargets(b);
             HB.store.updateBore(b);
             HB.closeModal();
             renderTab(b, 'utilities');
+            if (chEdit.length) HB.toast('Path rerouted to hold cover at ' + chEdit.join(', '));
           };
         }
       });

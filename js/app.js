@@ -129,6 +129,7 @@
         changed = true;
       }
       if (!b.plan.targets) { b.plan.targets = []; changed = true; }
+      if (G.syncAutoTargets(b).length) changed = true;
       if (b._inchDia) return;
       var conv = function (v) {
         v = G.num(v, 0);
@@ -297,6 +298,7 @@
       b.plan.entryAngle = blankAng ? null : +(HB.anglePct() ? HB.pctToDeg(G.num(angV, 0)) : G.num(angV, 0)).toFixed(2);
       b.plan.exitAngle = b.plan.entryAngle == null ? null : -b.plan.entryAngle;
       b.utilities = st.utils.slice();
+      G.syncAutoTargets(b);
       var created = HB.store.addBore(b);
       HB.closeModal();
       HB.go('#/bore/' + created.id + '?tab=plan');

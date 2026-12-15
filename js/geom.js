@@ -476,6 +476,52 @@
     };
   }
 
+  // Horizontal position of a utility (GPS-projected, else from its station).
+  function utilHoriz(bore, u) {
+    if (u.gps && bore.plan.entryGPS) {
+      var h = horizontalOfLatLng(bore, u.gps);
+      if (h != null) return h;
+    }
+    return stationToHorizontal(bore.plan, num(u.station, 0));
+  }
+
+  // Auto-avoid: when the DESIGN path clashes with a utility (envelope hits it,
+  // or wrong side), lay the curve through a via-point holding the cover gap
+  // (floored at the reamed envelope radius + 0.5 so the clash really clears).
+  // Proximity-only utilities are never rerouted — the app just alerts.
+  // Auto targets carry `auto: <utilityId>` so the UI can tag them and a
+  // deleted one stays deleted until the utility changes.
+  function syncAutoTargets(bore) {
+    var changed = [];
+    var list = bore.plan.targets || (bore.plan.targets = []);
+    (bore.utilities || []).forEach(function (u) {
+      var probe = {
+        plan: Object.assign({}, bore.plan, { targets: (bore.plan.targets || []).filter(function (t) { return !t.auto; }) }),
+        rods: [], units: bore.units
+      };
+      var c = utilityCover(probe, u);
+      var bad = c.status === 'clash' || c.status === 'wrong-way';
+      var existing = null;
+      for (var i = 0; i < list.length; i++) if (list[i].auto === u.id) existing = list[i];
+      if (!bad) return;
+      var R = inchTo(bore.units || 'm', (num(bore.plan.reamerDiameter, 0) > 0 ? num(bore.plan.reamerDiameter, 0) : 1.5 * num(bore.plan.pipeDiameter, 0))) / 2;
+      var gapWant = Math.max(num(u.cover, 0), R + 0.5);
+      var U = inchTo(bore.units || 'm', num(u.depth, 0));   // utility depth is inches
+      var depth = u.crossing === 'over' ? U - gapWant : U + gapWant;
+      var horiz = utilHoriz(bore, u);
+      if (existing) {
+        if (Math.abs(existing.depth - depth) > 1e-9 || Math.abs(existing.horiz - horiz) > 1e-9) {
+          existing.depth = depth; existing.horiz = horiz; changed.push(u.name);
+        }
+      } else {
+        list.push({ id: 'auto-' + u.id, name: 'avoid: ' + u.name, type: 'other', depth: depth, horiz: horiz, gps: null, note: '', auto: u.id });
+        changed.push(u.name);
+      }
+    });
+    list.sort(function (x, y) { return num(x.horiz, 0) - num(y.horiz, 0); });
+    return changed;
+  }
+
   /* ---------- misc ---------- */
 
   function num(v, d) {
@@ -498,6 +544,8 @@
     startPlan: startPlan,
     utilityCover: utilityCover,
     utilityProximity: utilityProximity,
+    syncAutoTargets: syncAutoTargets,
+    utilHoriz: utilHoriz,
     controlPoints: controlPoints,
     inchTo: inchTo,
     rodLength: rodLength,
