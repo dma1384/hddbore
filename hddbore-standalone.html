@@ -4282,18 +4282,18 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
     if (!map || opts.forceStyle) {
       if (map) { map.remove(); host._map = null; }
-      map = L.map(host, { zoomControl: true, attributionControl: true });
+      map = L.map(host, { zoomControl: true, attributionControl: true, maxZoom: 22 });
       host._map = map;
-      base = L.tileLayer(TILE[style].url, { maxZoom: 19, attribution: TILE[style].attr }).addTo(map);
+      base = L.tileLayer(TILE[style].url, { maxZoom: 22, maxNativeZoom: 19, attribution: TILE[style].attr }).addTo(map);
       host._base = base;
-      labels = L.tileLayer(LABELS_URL, { maxZoom: 19, attribution: '' }).addTo(map);
+      labels = L.tileLayer(LABELS_URL, { maxZoom: 22, maxNativeZoom: 19, attribution: '' }).addTo(map);
       host._labels = labels;
       var chk = HB.$('#map-labels');
       if (chk && !chk.checked) map.removeLayer(labels);
     } else {
       // swap base layer in place
       if (host._base) map.removeLayer(host._base);
-      base = L.tileLayer(TILE[style].url, { maxZoom: 19, attribution: TILE[style].attr }).addTo(map);
+      base = L.tileLayer(TILE[style].url, { maxZoom: 22, maxNativeZoom: 19, attribution: TILE[style].attr }).addTo(map);
       host._base = base;
       if (host._labels) base.bringToBack ? base.bringToBack() : 0;
     }
@@ -4301,6 +4301,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     // clear previous overlays
     (host._overlays || []).forEach(function (l) { map.removeLayer(l); });
     host._overlays = [];
+    host._bore = bore;
     function add(l) { host._overlays.push(l); return l; }
 
     var e = bore.plan.entryGPS, x = bore.plan.exitGPS;
@@ -4388,7 +4389,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     // centre
     var centre = (e && x) ? null : (e || x);
     if (bounds.length) {
-      try { map.fitBounds(L.latLngBounds(bounds).pad(0.32), { maxZoom: 16 }); }
+      try { map.fitBounds(L.latLngBounds(bounds).pad(0.32), { maxZoom: fitZoom(bore) }); }
       catch (err) { map.setView(bounds[0], 15); }
     } else if (centre) {
       map.setView([centre.lat, centre.lng], 15);
@@ -4415,11 +4416,23 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     return ll ? [ll.lat, ll.lng] : null;
   }
 
+  // Fit zoom follows the bore length: a 30 ft bore is a few pixels wide at
+  // shallow zoom. Esri tiles are native to z19; above that they upscale
+  // (soft background, but the vector trace stays crisp and readable).
+  function fitZoom(bore) {
+    var p = (bore && bore.plan) || {};
+    var h = G.num(p.horizontalLength, 0) || G.alongHoleLength(p) || 1;
+    if (h < 15) return 20;
+    if (h < 40) return 19;
+    if (h < 120) return 18;
+    return 17;
+  }
+
   HB.viz.mapFollow = function () {
     var host = HB.$('#map-host');
     if (host && host._map && host._overlays && host._overlays.length) {
       var group = L.featureGroup(host._overlays);
-      try { host._map.fitBounds(group.getBounds().pad(0.3), { maxZoom: 16 }); } catch (e) {}
+      try { host._map.fitBounds(group.getBounds().pad(0.3), { maxZoom: host._bore ? fitZoom(host._bore) : 19 }); } catch (e) {}
     }
   };
 
