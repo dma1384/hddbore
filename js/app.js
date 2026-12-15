@@ -116,6 +116,14 @@
   function migrate(data) {
     var changed = false;
     (data.bores || []).forEach(function (b) {
+      // utility depths moved from bore units to INCHES — convert once
+      if (!b._inchUt) {
+        (b.utilities || []).forEach(function (u) {
+          u.depth = +(G.num(u.depth, 0) * (b.units === 'ft' ? 12 : 39.37)).toFixed(2);
+        });
+        b._inchUt = true;
+        changed = true;
+      }
       if (b._inchDia) return;
       var conv = function (v) {
         v = G.num(v, 0);
@@ -238,7 +246,7 @@
       } else if (i === 4) {
         h = '<div class="grid2">' +
           '<label class="field"><span>Name</span><input class="input" id="as-u-name" placeholder="e.g. 150 sewer main"></label>' +
-          '<label class="field"><span>Depth (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-depth" type="number" step="0.1"></label>' +
+          '<label class="field"><span>Depth (in)</span><input class="input" id="as-u-depth" type="number" step="0.1"></label>' +
           '</div>' +
           '<div class="grid2">' +
           '<label class="field"><span>Required clearance (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-clear" type="number" step="0.1" value="1"></label>' +
@@ -248,7 +256,7 @@
           '<button class="btn small" data-asugps>Use my location</button></div>' +
           '<label class="field"><span>Station (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-st" type="number" step="0.1"></label>' +
           '<button class="btn ghost small" data-asuadd>+ Add this crossing</button>' +
-          (st.utils.length ? '<div class="ut-list" style="margin-top:8px">' + st.utils.map(function (x) { return '<div class="ut-item"><div class="ut-main"><div class="ut-name">' + HB.esc(x.name) + '</div><div class="ut-sub">station ' + HB.fmt.len(x.station, s.units, 1) + ' · depth ' + HB.fmt.len(x.depth, s.units, 2) + (x.gps ? ' · located' : '') + '</div></div></div>'; }).join('') + '</div>' : '') +
+          (st.utils.length ? '<div class="ut-list" style="margin-top:8px">' + st.utils.map(function (x) { return '<div class="ut-item"><div class="ut-main"><div class="ut-name">' + HB.esc(x.name) + '</div><div class="ut-sub">station ' + HB.fmt.len(x.station, s.units, 1) + ' · depth ' + HB.fmt.dia(x.depth) + (x.gps ? ' · located' : '') + '</div></div></div>'; }).join('') + '</div>' : '') +
           '<p class="hint">Optional — add as many verified crossings as you like, or skip.</p>';
       } else {
         var b = planStub();
@@ -275,12 +283,13 @@
 
     function create(w) {
       coords(w, 'e'); coords(w, 'x');
-      var b = planStub();
+      var stub = planStub();
+      var b = HB.newBore({ name: 'Assisted bore', _inchUt: true });
+      Object.assign(b.plan, stub.plan);
       var angV = saved['as-angle'];
       var spc = G.startPlan(b);
       b.plan.entryAngle = (angV === undefined || angV === '') ? +spc.recAngle.toFixed(1) : G.num(angV, 0);
       b.plan.exitAngle = -b.plan.entryAngle;
-      b.name = 'Assisted bore';
       b.utilities = st.utils.slice();
       var created = HB.store.addBore(b);
       HB.closeModal();
@@ -299,8 +308,16 @@
       if (ug) ug.onclick = function () {
         if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
         navigator.geolocation.getCurrentPosition(function (pos) {
-          w.querySelector('#as-u-gpsval').textContent = pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
-          w._asUgps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          var g = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          w.querySelector('#as-u-gpsval').textContent = g.lat.toFixed(5) + ', ' + g.lng.toFixed(5);
+          w._asUgps = g;
+          var m = G.stationFromLatLng({ plan: planStub().plan, units: s.units }, g);
+          if (m != null) {
+            w.querySelector('#as-u-st').value = m.toFixed(1);
+            HB.toast('Utility GPS set — station auto-measured');
+          } else {
+            HB.toast('Utility GPS set — entry GPS missing, station not measured', 'warn');
+          }
         }, function () { HB.toast('No GPS fix', 'warn'); });
       };
       var ua = w.querySelector('[data-asuadd]');
@@ -896,6 +913,7 @@
       var anchored = origin !== DEMO_ORIGIN;
 
       var b1 = HB.newBore({
+        _inchUt: true,
         name: 'Georges River crossing',
         site: 'Sans Souci Creek',
         customer: 'Sydney Water',
@@ -911,9 +929,9 @@
           exitGPS: pt(DEMO_B1_EXIT)
         },
         utilities: [
-          { id: HB.uid(), name: '150 sewer main', type: 'sewer', station: 55, depth: 5.5, diameter: 6, crossing: 'under', cover: 1.2, note: 'Live' },
-          { id: HB.uid(), name: 'DN90 gas', type: 'gas', station: 88, depth: 7.2, diameter: 3.5, crossing: 'under', cover: 1.0 },
-          { id: HB.uid(), name: '11kV HA cable', type: 'power', station: 30, depth: 3.0, diameter: 4, crossing: 'under', cover: 1.5 }
+          { id: HB.uid(), name: '150 sewer main', type: 'sewer', station: 55, depth: 66, diameter: 6, crossing: 'under', cover: 1.2, note: 'Live' },
+          { id: HB.uid(), name: 'DN90 gas', type: 'gas', station: 88, depth: 86, diameter: 3.5, crossing: 'under', cover: 1.0 },
+          { id: HB.uid(), name: '11kV HA cable', type: 'power', station: 30, depth: 36, diameter: 4, crossing: 'under', cover: 1.5 }
         ],
         notes: 'Steer through limestone near rod 30. Mud losses after rod 25 — added Xanthum.'
       });
@@ -935,6 +953,7 @@
       b1.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b1, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
 
       var b2 = HB.newBore({
+        _inchUt: true,
         name: 'Princes Hwy casing',
         site: 'Ultimo',
         customer: 'Transport NSW',
@@ -950,8 +969,8 @@
           exitGPS: pt(DEMO_B2_EXIT)
         },
         utilities: [
-          { id: HB.uid(), name: 'Stormwater', type: 'storm', station: 40, depth: 4.0, diameter: 15, crossing: 'under', cover: 1.5 },
-          { id: HB.uid(), name: 'Telstra duct', type: 'telecom', station: 62, depth: 6.0, diameter: 4.3, crossing: 'under', cover: 1.0 }
+          { id: HB.uid(), name: 'Stormwater', type: 'storm', station: 40, depth: 48, diameter: 15, crossing: 'under', cover: 1.5 },
+          { id: HB.uid(), name: 'Telstra duct', type: 'telecom', station: 62, depth: 72, diameter: 4.3, crossing: 'under', cover: 1.0 }
         ],
         notes: 'Cased the full highway. Reamed in 3 passes.'
       });

@@ -302,7 +302,7 @@
 
   function utilityCover(bore, u) {
     var units = bore.units || 'm';
-    var U = num(u.depth, 0);                              // utility depth
+    var U = inchTo(units, num(u.depth, 0));              // utility depth is stored in INCHES
     var D = boreDepthAtStation(bore, num(u.station, 0));  // actual bore depth here
     // clearance is measured against the FINISHED (reamed) envelope, not the
     // pilot centreline — the reamed hole is what passes the utility.
@@ -406,7 +406,7 @@
     var lateral = lateralM * (bore.units === 'ft' ? 3.28084 : 1);
     var station = stationFromHorizontal(bore.plan, f * num(bore.plan.horizontalLength, 0));
     var D = boreDepthAtStation(bore, station);
-    var vert = Math.abs(D - num(u.depth, 0));
+    var vert = Math.abs(D - inchTo(bore.units || 'm', num(u.depth, 0)));
     var dist = Math.sqrt(lateral * lateral + vert * vert);
     var radius = num(u.radius, 0);
     return {

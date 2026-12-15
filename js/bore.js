@@ -662,7 +662,7 @@
     body.innerHTML = (hits.length ? '<div class="bend-warn">' + hits.map(function (x) {
       return '\u26A0 <b>' + HB.esc(x.ut.name) + '</b>: bore path within ' + HB.fmt.len(x.pr.radius, b.units, 0) +
         ' of it at station ' + HB.fmt.len(x.pr.station, b.units, 1) + ' (bore ' + HB.fmt.len(x.pr.boreDepth, b.units, 2) +
-        ' vs utility ' + HB.fmt.len(x.ut.depth, b.units, 2) + ', separation ' + HB.fmt.len(x.pr.dist, b.units, 1) +
+        ' vs utility ' + HB.fmt.dia(x.ut.depth) + ', separation ' + HB.fmt.len(x.pr.dist, b.units, 1) +
         '). Verify the locate and slow down.';
     }).join('<br>') + '</div>' : '') + '<div class="tab-grid">' +
         '<div class="panel">' +
@@ -675,7 +675,7 @@
           '</select></label>' +
           '<div class="grid2">' +
             '<label class="field"><span>Station (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-station" type="number" step="1" placeholder="along the bore"></label>' +
-            '<label class="field"><span>Utility depth (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-depth" type="number" step="0.01" placeholder="cover to utility"></label>' +
+            '<label class="field"><span>Utility depth (in)</span><input class="input" id="ut-depth" type="number" step="0.1" placeholder="cover to utility"></label>' +
           '</div>' +
           '<div class="grid2">' +
             '<label class="field"><span>Cross the utility</span><select class="input" id="ut-crossing">' +
@@ -769,7 +769,7 @@
         '<span class="ut-ico" style="background:' + ty.color + '22;color:' + ty.color + '">' + ty.icon + '</span>' +
         '<div class="ut-main">' +
           '<div class="ut-name">' + HB.esc(ut.name) + ' <span class="ut-type">' + ty.label + '</span></div>' +
-          '<div class="ut-sub">Station ' + HB.fmt.len(ut.station, b.units, 1) + ' &middot; depth ' + HB.fmt.len(ut.depth, b.units, 2) +
+          '<div class="ut-sub">Station ' + HB.fmt.len(ut.station, b.units, 1) + ' &middot; depth ' + HB.fmt.dia(ut.depth) +
             ' &middot; <b>' + crossLabel + '</b>' +
             (ut.diameter ? ' &middot; \u2300' + HB.fmt.dia(ut.diameter) : '') +
             (ut.gps ? ' &middot; <span title="GPS located">\uD83D\uDCCD located</span>' : '') +
@@ -805,7 +805,7 @@
           '<label class="field"><span>Name</span><input class="input" id="eu-name" value="' + HB.esc(ut.name) + '"></label>' +
           '<div class="grid2">' +
             '<label class="field"><span>Station</span><input class="input" id="eu-st" type="number" step="1" value="' + G.num(ut.station, 0) + '"></label>' +
-            '<label class="field"><span>Depth</span><input class="input" id="eu-d" type="number" step="0.01" value="' + G.num(ut.depth, 0) + '"></label>' +
+            '<label class="field"><span>Depth (in)</span><input class="input" id="eu-d" type="number" step="0.1" value="' + G.num(ut.depth, 0) + '"></label>' +
           '</div>' +
           '<div class="grid2">' +
             '<label class="field"><span>Cross the utility</span><select class="input" id="eu-crossing">' +
@@ -1319,7 +1319,7 @@
             var c = G.utilityCover(b, ut);
             var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
             return '<tr><td>' + HB.esc(ut.name) + '</td><td>' + ty.label + '</td><td>' + HB.fmt.len(ut.station, u, 1) +
-              '</td><td>' + HB.fmt.len(ut.depth, u, 2) + '</td><td>' + (c.crossing === 'over' ? 'bore over' : 'bore under') +
+              '</td><td>' + HB.fmt.dia(ut.depth) + '</td><td>' + (c.crossing === 'over' ? 'bore over' : 'bore under') +
               '</td><td>' + HB.fmt.len(c.cover, u, 2) + '</td><td>' + HB.fmt.len(c.boreDepth, u, 2) +
               '</td><td>' + HB.fmt.len(c.clearance, u, 2) + '</td><td>' + c.status + '</td></tr>';
           }).join('') + '</tbody></table>'

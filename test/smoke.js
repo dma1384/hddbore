@@ -247,12 +247,13 @@ ok('entry-angle feasibility maths', () => {
 ok('utility crossing auto-calculates the bore depth', () => {
   const b = HB.store.getBore(bore.id);
   const ut = b.utilities[0];
-  ut.crossing = 'under'; ut.cover = 1.5; ut.depth = 5;
+  ut.crossing = 'under'; ut.cover = 1.5; ut.depth = 60;   // 60 in, stored in inches
+  const U = G.inchTo(b.units, ut.depth);
   let c = G.utilityCover(b, ut);
-  if (Math.abs(c.requiredBoreDepth - (ut.depth + ut.cover)) > 1e-6) throw new Error('under reqD wrong: ' + c.requiredBoreDepth);
+  if (Math.abs(c.requiredBoreDepth - (U + ut.cover)) > 1e-6) throw new Error('under reqD wrong: ' + c.requiredBoreDepth);
   ut.crossing = 'over'; ut.cover = 1.0;
   c = G.utilityCover(b, ut);
-  if (Math.abs(c.requiredBoreDepth - (ut.depth - ut.cover)) > 1e-6) throw new Error('over reqD wrong: ' + c.requiredBoreDepth);
+  if (Math.abs(c.requiredBoreDepth - (U - ut.cover)) > 1e-6) throw new Error('over reqD wrong: ' + c.requiredBoreDepth);
 });
 
 ok('utility proximity radius alerts', () => {
@@ -325,7 +326,12 @@ ok('assisted plan wizard creates a filled bore', () => {
   next();
   // step 4: sizes, run left to GPS
   next();
-  // step 5: skip utilities
+  // step 5: add one utility with GPS — station must auto-fill
+  doc.querySelector('#as-u-name').value = 'DN90 gas';
+  doc.querySelector('#as-u-depth').value = '36';
+  doc.querySelector('[data-asugps]').click();
+  if (!(parseFloat(doc.querySelector('#as-u-st').value) > 0)) throw new Error('wizard utility GPS did not fill station');
+  doc.querySelector('[data-asuadd]').click();
   next();
   // step 6: review + create
   const review = doc.querySelector('#as-body').textContent;
@@ -340,6 +346,8 @@ ok('assisted plan wizard creates a filled bore', () => {
   if (b.plan.entryDepth !== 3 || b.plan.exitDepth !== 8) throw new Error('pit depths lost between steps');
   if (!(b.plan.entryAngle > 0)) throw new Error('blank angle should auto-fill with recommended');
   if (b.plan.rodLength !== 10) throw new Error('rod length lost between steps');
+  if (b.utilities.length !== 1 || !(b.utilities[0].station > 0)) throw new Error('wizard utility not carried through');
+  if (b.utilities[0].depth !== 36) throw new Error('wizard utility depth not inches');
 });
 
 ok('rod navigation switches between rods', () => {
