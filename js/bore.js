@@ -184,13 +184,9 @@
           '</div>' +
           '<div class="grid2">' +
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
-            '<label class="field"><span>Start grade % (optional)</span>' +
-            '<input class="input" type="number" step="0.1" data-plan="startGrade" value="' + (b.plan.startGrade == null ? '' : b.plan.startGrade) + '" placeholder="auto"></label>' +
-          '</div>' +
-          '<div class="grid2">' +
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
-          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). Angles optional; 0 = smooth S-curve. The bore starts at <b>ground level</b> in the entry pit (pit depth is reference only). Start grade = your chosen % for rod 1; leave blank for the recommended grade shown in the preliminary schedule.</p>' +
+          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). The rig sits at ground level and the <b>bit enters the ground at the pit floor</b>: the entry angle is rod 1\u2019s angle, and the preliminary schedule works out the recommended angle plus the projected depth at the exit pit. Angles optional; 0 = smooth S-curve.</p>' +
         '</div>' +
 
         '<div class="panel">' +
@@ -226,9 +222,7 @@
     HB.$$('#tab-body [data-plan]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var f = inp.dataset.plan;
-        b.plan[f] = f === 'product' ? inp.value
-          : f === 'startGrade' ? (inp.value === '' ? null : G.num(inp.value, 0))
-          : G.num(inp.value, b.plan[f] || 0);
+        b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
         HB.store.updateBore(b);
         refreshPlanDerived(b);
       });
@@ -315,14 +309,14 @@
     var ok = sp.feasible && sp.userOk !== false;
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
       (sp.feasible
-        ? 'Recommended start grade <b>' + HB.fmt.pct(sp.recommended, 1) + '</b> \u2014 the average grade needed to land the ' + HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 2) + ' exit over ' + sp.rods + ' rods.' +
+        ? 'Recommended entry angle <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ') over ' + sp.rods + ' rods \u2014 projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
-              ? ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' \u2713 lands on the exit.'
-              : ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' \u2014 ' + startFailText(sp, b))
+              ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2713 lands in the exit pit.'
+              : ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2014 ' + startFailText(sp, b))
             : '')
-        : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole can only reach ' + HB.fmt.len(sp.reach, b.units, 1) + ', but the exit needs ' + HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 1) + ' of depth.' +
-          (sp.userSet && sp.userG0 != null ? ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' fails too.' : '')) +
+        : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
+          (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry fails too.' : '')) +
       '</div>';
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
@@ -331,12 +325,12 @@
       '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
   }
 
-  // Why a user-chosen start grade cannot land the exit (bend-limited).
+  // Why a user-chosen entry angle cannot land the exit pit (bend-limited).
   function startFailText(sp, b) {
-    var tgt = HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 1);
-    if (sp.reason === 'overcap') return 'exceeds the max rod bend of ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + '.';
-    if (sp.reason === 'shallow') return 'too shallow — the remaining rods can only reach ' + HB.fmt.len(sp.endDepth, b.units, 1) + ' of the ' + tgt + ' exit depth within the bend limit.';
-    return 'too steep — the hole would overshoot to ' + HB.fmt.len(sp.endDepth, b.units, 1) + ' and cannot climb back to the ' + tgt + ' exit within the bend limit.';
+    var tgt = HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 1);
+    if (sp.reason === 'overcap') return 'its rod-1 grade exceeds the max rod bend of ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + '.';
+    if (sp.reason === 'shallow') return 'is too shallow \u2014 the remaining rods project only to ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit within the bend limit.';
+    return 'is too steep \u2014 the hole projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ' and cannot climb back to the ' + tgt + ' exit pit within the bend limit.';
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.

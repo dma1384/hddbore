@@ -42,6 +42,7 @@
     var loggedDepths = (bore.rods || []).map(function (r) { return G.num(r.depth, 0); });
     var maxD = Math.max(
       G.maxDepth(plan),
+      G.num(plan.entryDepth, 0),
       G.num(plan.exitDepth, 0),
       loggedDepths.length ? Math.max.apply(null, loggedDepths) : 0,
       1
@@ -160,9 +161,14 @@
       svg.push('<circle cx="' + rx + '" cy="' + ry + '" r="' + (sel ? 5 : 3.6) + '" class="rod-dot" data-rod="' + r.n + '"><title>Rod ' + r.n + ' \u00B7 ' + HB.fmt.len(r.n * G.rodLength(bore), u, 1) + ' \u00B7 depth ' + HB.fmt.len(r.depth, u, 2) + '</title></circle>');
     });
 
-    // entry / exit markers
-    var ex = X(0), ey = Y(0);   // entry is at ground level
+    // entry pit (dug void), rig at ground level, bit at the pit floor
+    var ex = X(0), ey = Y(0);   // rig sits at ground level
+    var ed = G.num(plan.entryDepth, 0);
+    var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2);
+    svg.push('<rect x="' + X(0) + '" y="' + Y(0) + '" width="' + (X(pitW) - X(0)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
+    svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
+    svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
     svg.push('<path d="M' + (xx - 6) + ',' + (xy + 9) + ' L' + (xx + 6) + ',' + (xy + 9) + ' L' + xx + ',' + (xy + 1) + ' Z" class="mk-exit"/>');

@@ -226,21 +226,22 @@ ok('max rod bend flags over-bend rods', () => {
   b.plan.maxRodBend = 8;                        // restore demo value
 });
 
-ok('start-grade feasibility maths', () => {
+ok('entry-angle feasibility maths', () => {
   const b = HB.store.getBore(bore.id);
   const sp = G.startPlan(b);
-  const avg = (G.num(b.plan.exitDepth, 0) / G.num(b.plan.horizontalLength, 0)) * 100;
-  const cap = G.num(b.plan.maxRodBend, 0);
-  const want = Math.max(-cap, Math.min(cap, avg));
-  if (!(sp.recommended > 0) || !sp.feasible) throw new Error('demo bore should be feasible: ' + JSON.stringify(sp));
-  if (Math.abs(sp.recommended - want) > 1e-9) throw new Error('recommended ' + sp.recommended + ' != ' + want);
-  b.plan.startGrade = 99;
-  if (G.startPlan(b).userOk !== false) throw new Error('99% start should be impossible (over cap)');
-  b.plan.startGrade = null;
-  const keepCap = b.plan.maxRodBend;
-  b.plan.maxRodBend = 1;
-  if (G.startPlan(b).feasible !== false) throw new Error('1% cap cannot reach the exit depth — should be impossible');
-  b.plan.maxRodBend = keepCap;
+  const d0 = G.num(b.plan.entryDepth, 0), d1 = G.num(b.plan.exitDepth, 0);
+  const L = G.num(b.plan.horizontalLength, 0), cap = G.num(b.plan.maxRodBend, 0);
+  const wantG = Math.max(-cap, Math.min(cap, ((d1 - d0) / L) * 100));
+  if (!sp.feasible) throw new Error('demo bore should be feasible: ' + JSON.stringify(sp));
+  if (Math.abs(sp.recGrade - wantG) > 1e-9) throw new Error('rec grade ' + sp.recGrade + ' != ' + wantG);
+  if (Math.abs(sp.recAngle - Math.atan(wantG / 100) / G.DEG) > 1e-9) throw new Error('rec angle mismatch');
+  b.plan.entryAngle = 45;                       // rod-1 grade way over the cap
+  if (G.startPlan(b).userOk !== false) throw new Error('45° entry should be impossible');
+  b.plan.entryAngle = 0;
+  const keep = b.plan.maxRodBend;
+  b.plan.maxRodBend = 0.5;                      // cap too tight for the geometry
+  if (G.startPlan(b).feasible !== false) throw new Error('tiny bend cap should be impossible');
+  b.plan.maxRodBend = keep;
 });
 
 ok('utility crossing auto-calculates the bore depth', () => {

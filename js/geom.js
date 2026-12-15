@@ -20,9 +20,9 @@
   // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
   function makeDepthFn(plan) {
     var L = num(plan.horizontalLength, 0);
-    // The drill is at GROUND LEVEL at the entry — the entry pit is dig depth
-    // for the rig, it does not put the bore below surface at station 0.
-    var d0 = 0;
+    // The rig sits at ground level angling into the entry pit; the BIT enters
+    // the ground at the pit floor, so the curve starts at the pit depth.
+    var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var a0 = num(plan.entryAngle, 0) * DEG;
     var a1 = num(plan.exitAngle, 0) * DEG;
@@ -135,7 +135,7 @@
 
   // Entry point + every logged rod, as {station, depth, rod}.
   function actualProfile(bore) {
-    var pts = [{ station: 0, depth: 0, rod: 0 }];   // entry at ground level
+    var pts = [{ station: 0, depth: num(bore.plan.entryDepth, 0), rod: 0 }];   // bit at the pit floor
     var rl = rodLength(bore);
     (bore.rods || []).forEach(function (r) {
       pts.push({ station: r.n * rl, depth: num(r.depth, 0), rod: r.n });
@@ -188,7 +188,7 @@
       (bore.rods || []).reduce(function (m, r) { return Math.max(m, r.n); }, 0)
     );
     var rows = [];
-    var prevDepth = 0;   // entry at ground level
+    var prevDepth = num(bore.plan.entryDepth, 0);   // rod 1 starts at the pit floor
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
     for (var n = 1; n <= maxN; n++) {
@@ -237,49 +237,53 @@
 
   /* ---------- start-grade feasibility (preliminary schedule) ---------- */
 
-  // The hole starts at ground level (0) in the entry pit and must land on the
-  // exit depth after N rods. A rod's grade is its depth change as a % of rod
+  // The rig sits at ground level and the bit enters the ground at the pit
+  // floor (entryDepth). A rod's grade is its depth change as a % of rod
   // length; maxRodBend caps the grade of any single rod (0 = off).
-  // Returns the recommended start grade and whether a user-chosen start grade
-  // can still land the hole on the exit within that cap.
+  // Returns the recommended entry ANGLE (deg) plus whether the user's own
+  // entry angle can still land the hole in the exit pit within that cap.
   function startPlan(bore) {
     var plan = bore.plan || {};
     var rl = rodLength(bore);
     var L = num(plan.horizontalLength, 0);
     var n = Math.max(1, Math.ceil(L / rl));
-    var target = num(plan.exitDepth, 0);
+    var d0 = num(plan.entryDepth, 0);
+    var d1 = num(plan.exitDepth, 0);
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
     var maxG = cap > 0 ? cap : Infinity;
-    var avg = L > 0 ? (target / L) * 100 : 0;          // grade needed on average
+    var delta = d1 - d0;                               // depth still to gain/lose
+    var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
+    var recG = Math.max(-maxG, Math.min(maxG, avgG));
     var res = {
-      rods: n, avg: avg,
-      recommended: Math.max(-maxG, Math.min(maxG, avg)),
-      feasible: true, reach: Infinity,
-      userSet: false, userG0: null, userOk: null, endDepth: target, reason: ''
+      rods: n, avgGrade: avgG, recGrade: recG,
+      recAngle: Math.atan(recG / 100) / DEG,
+      feasible: true,
+      userSet: false, userAngle: null, userOk: null,
+      projected: d1, reason: ''
     };
-    // steepest the hole can get rod-by-rod within the cap
-    res.reach = n * rl * (cap > 0 ? cap : Infinity) / 100;
-    if (isFinite(res.reach) && Math.abs(target) > res.reach + 1e-9) {
+    // steepest/shallowest the hole can get rod-by-rod within the cap
+    var reach = n * rl * (cap > 0 ? cap : Infinity) / 100;
+    if (isFinite(reach) && Math.abs(delta) > reach + 1e-9) {
       res.feasible = false;
+      res.projected = d0 + Math.sign(delta) * reach;
       res.reason = 'cap';
     }
-    var raw = plan.startGrade;
-    var g0 = (raw == null || raw === '') ? null : parseFloat(raw);
-    if (g0 != null && isFinite(g0)) {
-      res.userSet = true; res.userG0 = g0;
+    var ua = plan.entryAngle;
+    if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
+      var g1 = Math.tan(parseFloat(ua) * DEG) * 100;   // rod-1 grade of the user's angle
+      res.userSet = true; res.userAngle = parseFloat(ua);
       if (res.feasible) {
-        // rod 1 at the chosen grade; the remaining rods are free but capped —
-        // can they still land the hole on the exit depth?
-        var depth1 = (g0 / 100) * rl;
+        var depth1 = d0 + (g1 / 100) * rl;
         var slack = (n - 1) * rl * (cap > 0 ? cap : Infinity) / 100;
-        var miss = Math.abs(target - depth1) > slack + 1e-9;
-        var overCap = Math.abs(g0) > maxG + 1e-9;
+        var miss = Math.abs(d1 - depth1) > slack + 1e-9;
+        var overCap = Math.abs(g1) > maxG + 1e-9;
         if (overCap || miss) {
           res.userOk = false;
-          res.reason = overCap ? 'overcap' : (target > depth1 ? 'shallow' : 'steep');
-          res.endDepth = depth1 + (target > depth1 ? slack : -slack);
+          res.reason = overCap ? 'overcap' : (d1 > depth1 ? 'shallow' : 'steep');
+          res.projected = depth1 + Math.max(-slack, Math.min(slack, d1 - depth1));
         } else {
           res.userOk = true;
+          res.projected = d1;
         }
       } else res.userOk = false;
     }

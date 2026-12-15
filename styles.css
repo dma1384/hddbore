@@ -52,6 +52,7 @@
 [data-theme="dark"] #rod-schedule .row-next td { background: #1c3050; }
 [data-theme="dark"] .bend-warn { background: #3a1d1a; color: #f28b82; border-color: #5c2b26; }
 [data-theme="dark"] .bend-ok { background: #16301f; color: #7fd8a2; border-color: #245c38; }
+[data-theme="dark"] .profile-host .pit { fill: rgba(242, 163, 60, .10); stroke: rgba(242, 163, 60, .38); }
 [data-theme="dark"] .toast:not(.toast-warn):not(.toast-info) { background: #2e415a; }
 [data-theme="dark"] .p-readout { background: rgba(10, 20, 32, .92); }
 [data-theme="dark"] .leaflet-bar a { background: #16212e; color: #e7edf4; border-bottom-color: #2a3a4e; }
@@ -433,6 +434,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 /* max rod bend flag */
 .bend-warn { background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .bend-ok { background: #e9f7ef; color: #1e7e46; border: 1px solid #c5e8d4; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
+.profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: rgba(146, 108, 42, .5); stroke-dasharray: 5 3; }
 
 /* print / PDF report */
 #report-root { display: none; }

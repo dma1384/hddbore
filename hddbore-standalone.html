@@ -733,6 +733,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 [data-theme="dark"] #rod-schedule .row-next td { background: #1c3050; }
 [data-theme="dark"] .bend-warn { background: #3a1d1a; color: #f28b82; border-color: #5c2b26; }
 [data-theme="dark"] .bend-ok { background: #16301f; color: #7fd8a2; border-color: #245c38; }
+[data-theme="dark"] .profile-host .pit { fill: rgba(242, 163, 60, .10); stroke: rgba(242, 163, 60, .38); }
 [data-theme="dark"] .toast:not(.toast-warn):not(.toast-info) { background: #2e415a; }
 [data-theme="dark"] .p-readout { background: rgba(10, 20, 32, .92); }
 [data-theme="dark"] .leaflet-bar a { background: #16212e; color: #e7edf4; border-bottom-color: #2a3a4e; }
@@ -1114,6 +1115,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 /* max rod bend flag */
 .bend-warn { background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .bend-ok { background: #e9f7ef; color: #1e7e46; border: 1px solid #c5e8d4; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
+.profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: rgba(146, 108, 42, .5); stroke-dasharray: 5 3; }
 
 /* print / PDF report */
 #report-root { display: none; }
@@ -1211,9 +1213,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
   function makeDepthFn(plan) {
     var L = num(plan.horizontalLength, 0);
-    // The drill is at GROUND LEVEL at the entry — the entry pit is dig depth
-    // for the rig, it does not put the bore below surface at station 0.
-    var d0 = 0;
+    // The rig sits at ground level angling into the entry pit; the BIT enters
+    // the ground at the pit floor, so the curve starts at the pit depth.
+    var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var a0 = num(plan.entryAngle, 0) * DEG;
     var a1 = num(plan.exitAngle, 0) * DEG;
@@ -1326,7 +1328,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // Entry point + every logged rod, as {station, depth, rod}.
   function actualProfile(bore) {
-    var pts = [{ station: 0, depth: 0, rod: 0 }];   // entry at ground level
+    var pts = [{ station: 0, depth: num(bore.plan.entryDepth, 0), rod: 0 }];   // bit at the pit floor
     var rl = rodLength(bore);
     (bore.rods || []).forEach(function (r) {
       pts.push({ station: r.n * rl, depth: num(r.depth, 0), rod: r.n });
@@ -1379,7 +1381,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       (bore.rods || []).reduce(function (m, r) { return Math.max(m, r.n); }, 0)
     );
     var rows = [];
-    var prevDepth = 0;   // entry at ground level
+    var prevDepth = num(bore.plan.entryDepth, 0);   // rod 1 starts at the pit floor
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
     for (var n = 1; n <= maxN; n++) {
@@ -1428,49 +1430,53 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   /* ---------- start-grade feasibility (preliminary schedule) ---------- */
 
-  // The hole starts at ground level (0) in the entry pit and must land on the
-  // exit depth after N rods. A rod's grade is its depth change as a % of rod
+  // The rig sits at ground level and the bit enters the ground at the pit
+  // floor (entryDepth). A rod's grade is its depth change as a % of rod
   // length; maxRodBend caps the grade of any single rod (0 = off).
-  // Returns the recommended start grade and whether a user-chosen start grade
-  // can still land the hole on the exit within that cap.
+  // Returns the recommended entry ANGLE (deg) plus whether the user's own
+  // entry angle can still land the hole in the exit pit within that cap.
   function startPlan(bore) {
     var plan = bore.plan || {};
     var rl = rodLength(bore);
     var L = num(plan.horizontalLength, 0);
     var n = Math.max(1, Math.ceil(L / rl));
-    var target = num(plan.exitDepth, 0);
+    var d0 = num(plan.entryDepth, 0);
+    var d1 = num(plan.exitDepth, 0);
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
     var maxG = cap > 0 ? cap : Infinity;
-    var avg = L > 0 ? (target / L) * 100 : 0;          // grade needed on average
+    var delta = d1 - d0;                               // depth still to gain/lose
+    var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
+    var recG = Math.max(-maxG, Math.min(maxG, avgG));
     var res = {
-      rods: n, avg: avg,
-      recommended: Math.max(-maxG, Math.min(maxG, avg)),
-      feasible: true, reach: Infinity,
-      userSet: false, userG0: null, userOk: null, endDepth: target, reason: ''
+      rods: n, avgGrade: avgG, recGrade: recG,
+      recAngle: Math.atan(recG / 100) / DEG,
+      feasible: true,
+      userSet: false, userAngle: null, userOk: null,
+      projected: d1, reason: ''
     };
-    // steepest the hole can get rod-by-rod within the cap
-    res.reach = n * rl * (cap > 0 ? cap : Infinity) / 100;
-    if (isFinite(res.reach) && Math.abs(target) > res.reach + 1e-9) {
+    // steepest/shallowest the hole can get rod-by-rod within the cap
+    var reach = n * rl * (cap > 0 ? cap : Infinity) / 100;
+    if (isFinite(reach) && Math.abs(delta) > reach + 1e-9) {
       res.feasible = false;
+      res.projected = d0 + Math.sign(delta) * reach;
       res.reason = 'cap';
     }
-    var raw = plan.startGrade;
-    var g0 = (raw == null || raw === '') ? null : parseFloat(raw);
-    if (g0 != null && isFinite(g0)) {
-      res.userSet = true; res.userG0 = g0;
+    var ua = plan.entryAngle;
+    if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
+      var g1 = Math.tan(parseFloat(ua) * DEG) * 100;   // rod-1 grade of the user's angle
+      res.userSet = true; res.userAngle = parseFloat(ua);
       if (res.feasible) {
-        // rod 1 at the chosen grade; the remaining rods are free but capped —
-        // can they still land the hole on the exit depth?
-        var depth1 = (g0 / 100) * rl;
+        var depth1 = d0 + (g1 / 100) * rl;
         var slack = (n - 1) * rl * (cap > 0 ? cap : Infinity) / 100;
-        var miss = Math.abs(target - depth1) > slack + 1e-9;
-        var overCap = Math.abs(g0) > maxG + 1e-9;
+        var miss = Math.abs(d1 - depth1) > slack + 1e-9;
+        var overCap = Math.abs(g1) > maxG + 1e-9;
         if (overCap || miss) {
           res.userOk = false;
-          res.reason = overCap ? 'overcap' : (target > depth1 ? 'shallow' : 'steep');
-          res.endDepth = depth1 + (target > depth1 ? slack : -slack);
+          res.reason = overCap ? 'overcap' : (d1 > depth1 ? 'shallow' : 'steep');
+          res.projected = depth1 + Math.max(-slack, Math.min(slack, d1 - depth1));
         } else {
           res.userOk = true;
+          res.projected = d1;
         }
       } else res.userOk = false;
     }
@@ -1715,7 +1721,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   function defaults() {
     return {
       version: 1,
-      settings: { units: 'm', contractor: '', defaultSite: '', imagery: 'satellite', theme: null },
+      settings: { units: 'ft', contractor: '', defaultSite: '', imagery: 'satellite', theme: null, _unitsUntouched: true, defRodLength: null, defMaxRodBend: null, defPipeDia: null },
       bores: []
     };
   }
@@ -1755,6 +1761,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       } catch (e) { this.data = defaults(); }
       if (!this.data || !this.data.bores) this.data = defaults();
       if (!this.data.settings) this.data.settings = defaults().settings;
+      // units factory-default flip: old installs started in metres; the app
+      // now defaults to feet. Migrate once unless the user chose metres.
+      var st = this.data.settings;
+      if (st.units === 'm' && st._unitsUntouched !== false) st.units = 'ft';
+      st._unitsUntouched = false;
       migrate(this.data);
       return this.data;
     },
@@ -1792,15 +1803,15 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       status: 'planned',
       units: s.units,
       plan: {
-        rodLength: 3,
+        rodLength: s.defRodLength != null ? s.defRodLength : 3,
         horizontalLength: 100,
         entryDepth: 2,
         exitDepth: 6,
         entryAngle: 0,
         exitAngle: 0,
-        pipeDiameter: 9,        // inches
+        pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
         reamerDiameter: 18,     // inches
-        maxRodBend: 0,          // % — 0 = off
+        maxRodBend: s.defMaxRodBend != null ? s.defMaxRodBend : 0,    // % — 0 = off
         product: '',
         entryGPS: null,
         exitGPS: null
@@ -2085,8 +2096,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       title: 'Settings',
       body: '' +
         '<label class="field"><span>Units</span><select class="input" id="st-units">' +
-          '<option value="m"' + (s.units === 'm' ? ' selected' : '') + '>Metres (m)</option>' +
           '<option value="ft"' + (s.units === 'ft' ? ' selected' : '') + '>Feet (ft)</option>' +
+          '<option value="m"' + (s.units === 'm' ? ' selected' : '') + '>Metres (m)</option>' +
         '</select></label>' +
         '<label class="field"><span>Theme</span><select class="input" id="st-theme">' +
           '<option value="auto"' + (!s.theme || s.theme === 'auto' ? ' selected' : '') + '>Auto (match device)</option>' +
@@ -2095,6 +2106,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         '</select></label>' +
         '<label class="field"><span>Default contractor / company</span><input class="input" id="st-co" value="' + HB.esc(s.contractor) + '"></label>' +
         '<label class="field"><span>Default site</span><input class="input" id="st-site" value="' + HB.esc(s.defaultSite) + '"></label>' +
+        '<hr>' +
+        '<p class="hint" style="margin:0 0 6px">Pre-filled on every new bore (rod length in the units above):</p>' +
+        '<label class="field"><span>Default rod length</span><input class="input" id="st-rodlen" type="number" step="0.1" value="' + (s.defRodLength == null ? '' : s.defRodLength) + '" placeholder="e.g. 30"></label>' +
+        '<label class="field"><span>Default max rod bend (%)</span><input class="input" id="st-bend" type="number" step="0.5" value="' + (s.defMaxRodBend == null ? '' : s.defMaxRodBend) + '" placeholder="0 = off"></label>' +
+        '<label class="field"><span>Default product / pipe \u2300 (in)</span><input class="input" id="st-pipe" type="number" step="0.25" value="' + (s.defPipeDia == null ? '' : s.defPipeDia) + '" placeholder="e.g. 12"></label>' +
+        '<hr>' +
         '<label class="field"><span>Default map imagery</span><select class="input" id="st-img">' +
           '<option value="satellite"' + (s.imagery === 'satellite' ? ' selected' : '') + '>Satellite (SkyView / Esri)</option>' +
           '<option value="topo"' + (s.imagery === 'topo' ? ' selected' : '') + '>Topographic</option>' +
@@ -2121,7 +2138,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           'delete any older \u201CHDD Bore\u201D entry left from a previous download.</p>',
       footer: '<button class="btn primary" data-close>Done</button>',
       onOpen: function (w) {
-        w.querySelector('#st-units').onchange = function (e) { s.units = e.target.value; HB.store.save(); };
+        w.querySelector('#st-units').onchange = function (e) { s.units = e.target.value; s._unitsUntouched = false; HB.store.save(); };
         w.querySelector('#st-theme').onchange = function (e) {
           s.theme = e.target.value === 'auto' ? null : e.target.value;
           HB.store.save();
@@ -2129,6 +2146,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         };
         w.querySelector('#st-co').onchange = function (e) { s.contractor = e.target.value; HB.store.save(); };
         w.querySelector('#st-site').onchange = function (e) { s.defaultSite = e.target.value; HB.store.save(); };
+        w.querySelector('#st-rodlen').onchange = function (e) { s.defRodLength = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
+        w.querySelector('#st-bend').onchange = function (e) { s.defMaxRodBend = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
+        w.querySelector('#st-pipe').onchange = function (e) { s.defPipeDia = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
         w.querySelector('#st-img').onchange = function (e) { s.imagery = e.target.value; HB.store.save(); };
         w.querySelector('#st-export').onclick = exportJSON;
         w.querySelector('#st-import').onchange = importJSON;
@@ -2739,13 +2759,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           '</div>' +
           '<div class="grid2">' +
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
-            '<label class="field"><span>Start grade % (optional)</span>' +
-            '<input class="input" type="number" step="0.1" data-plan="startGrade" value="' + (b.plan.startGrade == null ? '' : b.plan.startGrade) + '" placeholder="auto"></label>' +
-          '</div>' +
-          '<div class="grid2">' +
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
-          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). Angles optional; 0 = smooth S-curve. The bore starts at <b>ground level</b> in the entry pit (pit depth is reference only). Start grade = your chosen % for rod 1; leave blank for the recommended grade shown in the preliminary schedule.</p>' +
+          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). The rig sits at ground level and the <b>bit enters the ground at the pit floor</b>: the entry angle is rod 1\u2019s angle, and the preliminary schedule works out the recommended angle plus the projected depth at the exit pit. Angles optional; 0 = smooth S-curve.</p>' +
         '</div>' +
 
         '<div class="panel">' +
@@ -2781,9 +2797,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     HB.$$('#tab-body [data-plan]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var f = inp.dataset.plan;
-        b.plan[f] = f === 'product' ? inp.value
-          : f === 'startGrade' ? (inp.value === '' ? null : G.num(inp.value, 0))
-          : G.num(inp.value, b.plan[f] || 0);
+        b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
         HB.store.updateBore(b);
         refreshPlanDerived(b);
       });
@@ -2870,14 +2884,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var ok = sp.feasible && sp.userOk !== false;
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
       (sp.feasible
-        ? 'Recommended start grade <b>' + HB.fmt.pct(sp.recommended, 1) + '</b> \u2014 the average grade needed to land the ' + HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 2) + ' exit over ' + sp.rods + ' rods.' +
+        ? 'Recommended entry angle <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ') over ' + sp.rods + ' rods \u2014 projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
-              ? ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' \u2713 lands on the exit.'
-              : ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' \u2014 ' + startFailText(sp, b))
+              ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2713 lands in the exit pit.'
+              : ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2014 ' + startFailText(sp, b))
             : '')
-        : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole can only reach ' + HB.fmt.len(sp.reach, b.units, 1) + ', but the exit needs ' + HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 1) + ' of depth.' +
-          (sp.userSet && sp.userG0 != null ? ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' fails too.' : '')) +
+        : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
+          (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry fails too.' : '')) +
       '</div>';
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
@@ -2886,12 +2900,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
   }
 
-  // Why a user-chosen start grade cannot land the exit (bend-limited).
+  // Why a user-chosen entry angle cannot land the exit pit (bend-limited).
   function startFailText(sp, b) {
-    var tgt = HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 1);
-    if (sp.reason === 'overcap') return 'exceeds the max rod bend of ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + '.';
-    if (sp.reason === 'shallow') return 'too shallow — the remaining rods can only reach ' + HB.fmt.len(sp.endDepth, b.units, 1) + ' of the ' + tgt + ' exit depth within the bend limit.';
-    return 'too steep — the hole would overshoot to ' + HB.fmt.len(sp.endDepth, b.units, 1) + ' and cannot climb back to the ' + tgt + ' exit within the bend limit.';
+    var tgt = HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 1);
+    if (sp.reason === 'overcap') return 'its rod-1 grade exceeds the max rod bend of ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + '.';
+    if (sp.reason === 'shallow') return 'is too shallow \u2014 the remaining rods project only to ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit within the bend limit.';
+    return 'is too steep \u2014 the hole projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ' and cannot climb back to the ' + tgt + ' exit pit within the bend limit.';
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
@@ -3945,6 +3959,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var loggedDepths = (bore.rods || []).map(function (r) { return G.num(r.depth, 0); });
     var maxD = Math.max(
       G.maxDepth(plan),
+      G.num(plan.entryDepth, 0),
       G.num(plan.exitDepth, 0),
       loggedDepths.length ? Math.max.apply(null, loggedDepths) : 0,
       1
@@ -4063,9 +4078,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       svg.push('<circle cx="' + rx + '" cy="' + ry + '" r="' + (sel ? 5 : 3.6) + '" class="rod-dot" data-rod="' + r.n + '"><title>Rod ' + r.n + ' \u00B7 ' + HB.fmt.len(r.n * G.rodLength(bore), u, 1) + ' \u00B7 depth ' + HB.fmt.len(r.depth, u, 2) + '</title></circle>');
     });
 
-    // entry / exit markers
-    var ex = X(0), ey = Y(0);   // entry is at ground level
+    // entry pit (dug void), rig at ground level, bit at the pit floor
+    var ex = X(0), ey = Y(0);   // rig sits at ground level
+    var ed = G.num(plan.entryDepth, 0);
+    var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2);
+    svg.push('<rect x="' + X(0) + '" y="' + Y(0) + '" width="' + (X(pitW) - X(0)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
+    svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
+    svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
     svg.push('<path d="M' + (xx - 6) + ',' + (xy + 9) + ' L' + (xx + 6) + ',' + (xy + 9) + ' L' + xx + ',' + (xy + 1) + ' Z" class="mk-exit"/>');

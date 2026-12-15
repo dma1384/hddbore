@@ -107,7 +107,7 @@
   function defaults() {
     return {
       version: 1,
-      settings: { units: 'm', contractor: '', defaultSite: '', imagery: 'satellite', theme: null },
+      settings: { units: 'ft', contractor: '', defaultSite: '', imagery: 'satellite', theme: null, _unitsUntouched: true, defRodLength: null, defMaxRodBend: null, defPipeDia: null },
       bores: []
     };
   }
@@ -147,6 +147,11 @@
       } catch (e) { this.data = defaults(); }
       if (!this.data || !this.data.bores) this.data = defaults();
       if (!this.data.settings) this.data.settings = defaults().settings;
+      // units factory-default flip: old installs started in metres; the app
+      // now defaults to feet. Migrate once unless the user chose metres.
+      var st = this.data.settings;
+      if (st.units === 'm' && st._unitsUntouched !== false) st.units = 'ft';
+      st._unitsUntouched = false;
       migrate(this.data);
       return this.data;
     },
@@ -184,15 +189,15 @@
       status: 'planned',
       units: s.units,
       plan: {
-        rodLength: 3,
+        rodLength: s.defRodLength != null ? s.defRodLength : 3,
         horizontalLength: 100,
         entryDepth: 2,
         exitDepth: 6,
         entryAngle: 0,
         exitAngle: 0,
-        pipeDiameter: 9,        // inches
+        pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
         reamerDiameter: 18,     // inches
-        maxRodBend: 0,          // % — 0 = off
+        maxRodBend: s.defMaxRodBend != null ? s.defMaxRodBend : 0,    // % — 0 = off
         product: '',
         entryGPS: null,
         exitGPS: null
@@ -477,8 +482,8 @@
       title: 'Settings',
       body: '' +
         '<label class="field"><span>Units</span><select class="input" id="st-units">' +
-          '<option value="m"' + (s.units === 'm' ? ' selected' : '') + '>Metres (m)</option>' +
           '<option value="ft"' + (s.units === 'ft' ? ' selected' : '') + '>Feet (ft)</option>' +
+          '<option value="m"' + (s.units === 'm' ? ' selected' : '') + '>Metres (m)</option>' +
         '</select></label>' +
         '<label class="field"><span>Theme</span><select class="input" id="st-theme">' +
           '<option value="auto"' + (!s.theme || s.theme === 'auto' ? ' selected' : '') + '>Auto (match device)</option>' +
@@ -487,6 +492,12 @@
         '</select></label>' +
         '<label class="field"><span>Default contractor / company</span><input class="input" id="st-co" value="' + HB.esc(s.contractor) + '"></label>' +
         '<label class="field"><span>Default site</span><input class="input" id="st-site" value="' + HB.esc(s.defaultSite) + '"></label>' +
+        '<hr>' +
+        '<p class="hint" style="margin:0 0 6px">Pre-filled on every new bore (rod length in the units above):</p>' +
+        '<label class="field"><span>Default rod length</span><input class="input" id="st-rodlen" type="number" step="0.1" value="' + (s.defRodLength == null ? '' : s.defRodLength) + '" placeholder="e.g. 30"></label>' +
+        '<label class="field"><span>Default max rod bend (%)</span><input class="input" id="st-bend" type="number" step="0.5" value="' + (s.defMaxRodBend == null ? '' : s.defMaxRodBend) + '" placeholder="0 = off"></label>' +
+        '<label class="field"><span>Default product / pipe \u2300 (in)</span><input class="input" id="st-pipe" type="number" step="0.25" value="' + (s.defPipeDia == null ? '' : s.defPipeDia) + '" placeholder="e.g. 12"></label>' +
+        '<hr>' +
         '<label class="field"><span>Default map imagery</span><select class="input" id="st-img">' +
           '<option value="satellite"' + (s.imagery === 'satellite' ? ' selected' : '') + '>Satellite (SkyView / Esri)</option>' +
           '<option value="topo"' + (s.imagery === 'topo' ? ' selected' : '') + '>Topographic</option>' +
@@ -513,7 +524,7 @@
           'delete any older \u201CHDD Bore\u201D entry left from a previous download.</p>',
       footer: '<button class="btn primary" data-close>Done</button>',
       onOpen: function (w) {
-        w.querySelector('#st-units').onchange = function (e) { s.units = e.target.value; HB.store.save(); };
+        w.querySelector('#st-units').onchange = function (e) { s.units = e.target.value; s._unitsUntouched = false; HB.store.save(); };
         w.querySelector('#st-theme').onchange = function (e) {
           s.theme = e.target.value === 'auto' ? null : e.target.value;
           HB.store.save();
@@ -521,6 +532,9 @@
         };
         w.querySelector('#st-co').onchange = function (e) { s.contractor = e.target.value; HB.store.save(); };
         w.querySelector('#st-site').onchange = function (e) { s.defaultSite = e.target.value; HB.store.save(); };
+        w.querySelector('#st-rodlen').onchange = function (e) { s.defRodLength = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
+        w.querySelector('#st-bend').onchange = function (e) { s.defMaxRodBend = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
+        w.querySelector('#st-pipe').onchange = function (e) { s.defPipeDia = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
         w.querySelector('#st-img').onchange = function (e) { s.imagery = e.target.value; HB.store.save(); };
         w.querySelector('#st-export').onclick = exportJSON;
         w.querySelector('#st-import').onchange = importJSON;

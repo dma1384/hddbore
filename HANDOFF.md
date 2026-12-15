@@ -22,18 +22,23 @@ trages into the ideas list below.
 camera/GPS (not a secure context) — user tests over the LAN https server instead
 (`npm start`, QR codes for the connection URLs live in the repo root as
 `qr-*.png`; regenerate with the `qrcode` npm pkg, installed `--no-save`).
-Semantic fix: **the bore now always starts at GROUND LEVEL (depth 0) at the
-entry** — `entryDepth` is re-labelled *Entry pit depth (dig)* and is reference
-only (was: curve start = entryDepth). New plan field `startGrade` (% grade for
-rod 1, blank = auto) + `G.startPlan(bore)` in geom.js: recommended start grade
-(= average grade to the exit, clamped to max rod bend) and an IMPOSSIBLE flag
-when the bend cap can't reach the exit depth (banner `.bend-warn` in the
-prelim schedule, `.bend-ok` when fine). Utility stations re-measure from GPS
-whenever entry/exit GPS is pinned (`grabGPS`), and the utility form now fills
-the station input the moment a GPS is taken. Demo bend caps raised (5→8, 4→9)
-so the demos stay feasible under the new check. Smoke test added for startPlan
-(note: `store.bores()` sorts by `created` desc and both demo bores can share a
-millisecond — tests must not assume which demo bore is `[0]`).
+**Entry model (v3, settled with the user in round 2):** the rig sits at GROUND
+level and angles into the entry pit; the **bit enters the ground at the pit
+floor**, so the design curve starts at `entryDepth` and the profile draws the
+pit as a dashed void (`.pit` class) with the rig marker at ground and a bit
+dot at the floor. `G.startPlan(bore)` (geom.js) computes the **recommended
+entry angle** (deg; = average grade to the exit clamped to max rod bend) plus
+the **projected depth at the exit pit**; the prelim banner (`.bend-ok` /
+`.bend-warn`) flags IMPOSSIBLE when the bend cap can't reach, and checks the
+user's own entry angle (rod-1 grade = tan°×100) the same way. Map fit zoom
+follows bore length (`fitZoom`: <15→z20, <40→z19, <120→z18, else z17; manual
+zoom to z22, tiles upscale past native z19). Utility stations re-measure
+whenever entry/exit GPS is pinned (`grabGPS`), and the utility form fills the
+station input the moment a GPS is taken. Settings: units default **ft** (one-time
+migration via `_unitsUntouched`), plus per-bore defaults (`defRodLength`,
+`defMaxRodBend`, `defPipeDia`) pre-filled by `newBore`. Demo bend caps raised
+(5→8, 4→9). Smoke-test note: `store.bores()` sorts by `created` desc and both
+demo bores can share a millisecond — tests must not assume which is `[0]`.
 
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
@@ -166,10 +171,10 @@ bore = {
   units: 'm'|'ft',                       // per-bore length unit
   plan: {
     rodLength, horizontalLength,          // in bore units
-    entryDepth, exitDepth,                // entry = PIT dig depth, info only —
-                                          //   the bore ALWAYS starts at ground 0;
-                                          //   exit = cover at exit. Bore units
-    startGrade,                           // % grade for rod 1; null = auto
+    entryDepth, exitDepth,                // entry = PIT depth — the bit enters
+                                          //   the ground here (curve d0 =
+                                          //   entryDepth); exit = depth at the
+                                          //   exit pit. Bore units
     entryAngle, exitAngle,                // degrees, + = drilling DOWN
     pipeDiameter, reamerDiameter,         // INCHES  (always)
     maxRodBend,                           // % — 0 = off
