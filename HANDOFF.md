@@ -18,6 +18,23 @@ Vanilla JS, no build step, no framework.
 The user is doing **real-world field testing** between sessions; their feedback
 trages into the ideas list below.
 
+**Field-test round 1 changes (this session):** standalone `file://` can't do
+camera/GPS (not a secure context) — user tests over the LAN https server instead
+(`npm start`, QR codes for the connection URLs live in the repo root as
+`qr-*.png`; regenerate with the `qrcode` npm pkg, installed `--no-save`).
+Semantic fix: **the bore now always starts at GROUND LEVEL (depth 0) at the
+entry** — `entryDepth` is re-labelled *Entry pit depth (dig)* and is reference
+only (was: curve start = entryDepth). New plan field `startGrade` (% grade for
+rod 1, blank = auto) + `G.startPlan(bore)` in geom.js: recommended start grade
+(= average grade to the exit, clamped to max rod bend) and an IMPOSSIBLE flag
+when the bend cap can't reach the exit depth (banner `.bend-warn` in the
+prelim schedule, `.bend-ok` when fine). Utility stations re-measure from GPS
+whenever entry/exit GPS is pinned (`grabGPS`), and the utility form now fills
+the station input the moment a GPS is taken. Demo bend caps raised (5→8, 4→9)
+so the demos stay feasible under the new check. Smoke test added for startPlan
+(note: `store.bores()` sorts by `created` desc and both demo bores can share a
+millisecond — tests must not assume which demo bore is `[0]`).
+
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
    (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a
@@ -149,7 +166,10 @@ bore = {
   units: 'm'|'ft',                       // per-bore length unit
   plan: {
     rodLength, horizontalLength,          // in bore units
-    entryDepth, exitDepth,                // cover, in bore units
+    entryDepth, exitDepth,                // entry = PIT dig depth, info only —
+                                          //   the bore ALWAYS starts at ground 0;
+                                          //   exit = cover at exit. Bore units
+    startGrade,                           // % grade for rod 1; null = auto
     entryAngle, exitAngle,                // degrees, + = drilling DOWN
     pipeDiameter, reamerDiameter,         // INCHES  (always)
     maxRodBend,                           // % — 0 = off

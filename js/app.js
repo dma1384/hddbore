@@ -444,7 +444,7 @@
           '<label class="field"><span>Run length (' + HB.unitLabel(u) + ')</span><input class="input" id="nb-len" type="number" step="1" value="100"></label>' +
         '</div>' +
         '<div class="grid2">' +
-          '<label class="field"><span>Entry depth (' + HB.unitLabel(u) + ')</span><input class="input" id="nb-ed" type="number" step="0.1" value="2"></label>' +
+          '<label class="field"><span>Entry pit depth (' + HB.unitLabel(u) + ')</span><input class="input" id="nb-ed" type="number" step="0.1" value="2"></label>' +
           '<label class="field"><span>Exit depth (' + HB.unitLabel(u) + ')</span><input class="input" id="nb-xd" type="number" step="0.1" value="6"></label>' +
         '</div>',
       footer: '<button class="btn ghost" data-close>Cancel</button><button class="btn primary" data-create>Create bore</button>',
@@ -600,7 +600,7 @@
       ['Rod length', G.num(bore.plan.rodLength, 0)],
       ['Run length (horiz.)', G.num(bore.plan.horizontalLength, 0)],
       ['Hole length', G.num(G.alongHoleLength(bore.plan), 2)],
-      ['Entry depth', G.num(bore.plan.entryDepth, 0)],
+      ['Entry pit depth', G.num(bore.plan.entryDepth, 0)],
       ['Exit depth', G.num(bore.plan.exitDepth, 0)],
       ['Pipe diameter (in)', G.num(bore.plan.pipeDiameter, 0)],
       ['Reamer diameter (in)', G.num(bore.plan.reamerDiameter, 0)],
@@ -691,7 +691,7 @@
         status: 'drilling',
         plan: {
           rodLength: 3, horizontalLength: 140, entryDepth: 2.5, exitDepth: 9,
-          entryAngle: 8, exitAngle: -8, pipeDiameter: 12, reamerDiameter: 24, maxRodBend: 5,
+          entryAngle: 8, exitAngle: -8, pipeDiameter: 12, reamerDiameter: 24, maxRodBend: 8,
           product: 'DN315 PE100',
           entryGPS: pt(DEMO_ORIGIN),
           exitGPS: pt(DEMO_B1_EXIT)
@@ -730,7 +730,7 @@
         status: 'complete',
         plan: {
           rodLength: 3, horizontalLength: 95, entryDepth: 3, exitDepth: 7.5,
-          entryAngle: 5, exitAngle: -5, pipeDiameter: 21, reamerDiameter: 30, maxRodBend: 4,
+          entryAngle: 5, exitAngle: -5, pipeDiameter: 21, reamerDiameter: 30, maxRodBend: 9,
           product: 'DN525 steel casing',
           entryGPS: pt(DEMO_B2_ENTRY),
           exitGPS: pt(DEMO_B2_EXIT)

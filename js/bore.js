@@ -171,7 +171,7 @@
             planNum('Run length (horizontal)', 'horizontalLength', b, 1) +
           '</div>' +
           '<div class="grid2">' +
-            planNum('Entry depth (cover)', 'entryDepth', b, 0.1) +
+            planNum('Entry pit depth (dig)', 'entryDepth', b, 0.1) +
             planNum('Exit depth (cover)', 'exitDepth', b, 0.1) +
           '</div>' +
           '<div class="grid2">' +
@@ -184,9 +184,13 @@
           '</div>' +
           '<div class="grid2">' +
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
+            '<label class="field"><span>Start grade % (optional)</span>' +
+            '<input class="input" type="number" step="0.1" data-plan="startGrade" value="' + (b.plan.startGrade == null ? '' : b.plan.startGrade) + '" placeholder="auto"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
-          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). Angles optional; 0 = smooth S-curve.</p>' +
+          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). Angles optional; 0 = smooth S-curve. The bore starts at <b>ground level</b> in the entry pit (pit depth is reference only). Start grade = your chosen % for rod 1; leave blank for the recommended grade shown in the preliminary schedule.</p>' +
         '</div>' +
 
         '<div class="panel">' +
@@ -222,7 +226,9 @@
     HB.$$('#tab-body [data-plan]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var f = inp.dataset.plan;
-        b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
+        b.plan[f] = f === 'product' ? inp.value
+          : f === 'startGrade' ? (inp.value === '' ? null : G.num(inp.value, 0))
+          : G.num(inp.value, b.plan[f] || 0);
         HB.store.updateBore(b);
         refreshPlanDerived(b);
       });
@@ -272,7 +278,7 @@
       sumItem('Hole length', HB.fmt.len(p.alongHole, b.units, 1)) +
       sumItem('Run (horizontal)', HB.fmt.len(p.horizontal, b.units, 1)) +
       sumItem('Max depth', HB.fmt.len(md, b.units, 2)) +
-      sumItem('Entry cover', HB.fmt.len(b.plan.entryDepth, b.units, 2)) +
+      sumItem('Entry pit', HB.fmt.len(b.plan.entryDepth, b.units, 2)) +
       sumItem('Exit cover', HB.fmt.len(b.plan.exitDepth, b.units, 2)) +
       sumItem('Rod length', HB.fmt.len(b.plan.rodLength, b.units, 2));
     HB.viz.profile(prof, b, { interactive: true });
@@ -305,11 +311,32 @@
         '<td>' + HB.fmt.pct(r.borePct, 0) + '</td>' +
         '<td>' + (r.done ? '\u2713 ' + HB.fmt.len(r.depth, b.units, 2) : '\u2014') + '</td></tr>';
     });
-    host.innerHTML = '' +
+    var sp = G.startPlan(b);
+    var ok = sp.feasible && sp.userOk !== false;
+    var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
+      (sp.feasible
+        ? 'Recommended start grade <b>' + HB.fmt.pct(sp.recommended, 1) + '</b> \u2014 the average grade needed to land the ' + HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 2) + ' exit over ' + sp.rods + ' rods.' +
+          (sp.userSet
+            ? (sp.userOk
+              ? ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' \u2713 lands on the exit.'
+              : ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' \u2014 ' + startFailText(sp, b))
+            : '')
+        : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole can only reach ' + HB.fmt.len(sp.reach, b.units, 1) + ', but the exit needs ' + HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 1) + ' of depth.' +
+          (sp.userSet && sp.userG0 != null ? ' Your start ' + HB.fmt.pct(sp.userG0, 1) + ' fails too.' : '')) +
+      '</div>';
+    host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
         '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
       '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+
+  // Why a user-chosen start grade cannot land the exit (bend-limited).
+  function startFailText(sp, b) {
+    var tgt = HB.fmt.len(Math.abs(G.num(b.plan.exitDepth, 0)), b.units, 1);
+    if (sp.reason === 'overcap') return 'exceeds the max rod bend of ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + '.';
+    if (sp.reason === 'shallow') return 'too shallow — the remaining rods can only reach ' + HB.fmt.len(sp.endDepth, b.units, 1) + ' of the ' + tgt + ' exit depth within the bend limit.';
+    return 'too steep — the hole would overshoot to ' + HB.fmt.len(sp.endDepth, b.units, 1) + ' and cannot climb back to the ' + tgt + ' exit within the bend limit.';
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
@@ -336,7 +363,9 @@
       HB.store.updateBore(b);
       var el = HB.$('#gps-' + which);
       if (el) el.innerHTML = gpsText(b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS']);
-      HB.toast((which === 'entry' ? 'Entry' : 'Exit') + ' GPS set (\u00B1' + Math.round(pos.coords.accuracy) + ' m)');
+      var n = remeasureUtilityStations(b);
+      HB.toast((which === 'entry' ? 'Entry' : 'Exit') + ' GPS set (\u00B1' + Math.round(pos.coords.accuracy) + ' m)' +
+        (n ? ' \u00B7 ' + n + ' utilit' + (n === 1 ? 'y re-measured' : 'ies re-measured') : ''));
     }, function () { HB.toast('Could not get a GPS fix', 'warn'); }, { enableHighAccuracy: true, timeout: 12000 });
   }
 
@@ -392,8 +421,8 @@
     var rl = G.rodLength(b);
     var planned = G.plannedDepthAtStation(b.plan, n * rl);
     var prevDepth = editing
-      ? (n === 1 ? b.plan.entryDepth : (b.rods.find(function (r) { return r.n === n - 1; }) || {}).depth || b.plan.entryDepth)
-      : (b.rods.length ? (b.rods.slice().sort(function (x, y) { return y.n - x.n; })[0]).depth : b.plan.entryDepth);
+      ? (n === 1 ? 0 : (b.rods.find(function (r) { return r.n === n - 1; }) || {}).depth || 0)
+      : (b.rods.length ? (b.rods.slice().sort(function (x, y) { return y.n - x.n; })[0]).depth : 0);
     var estAngle = Math.atan2((rec ? rec.depth : planned) - prevDepth, rl) / G.DEG;
 
     var totalNav = nextRod(b);
@@ -656,6 +685,7 @@
         var m = G.stationFromLatLng(b, utGps);
         HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(5) + ', ' + utGps.lng.toFixed(5) +
           (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
+        if (m != null) HB.$('#ut-station').value = m.toFixed(1);
         HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set');
       }, function () { HB.toast('No GPS fix', 'warn'); });
     };
@@ -1210,7 +1240,7 @@
         kv('Run length (horiz.)', HB.fmt.len(p.horizontal, u, 1)) +
         kv('Hole length (along)', HB.fmt.len(p.alongHole, u, 1)) +
         kv('Max depth', HB.fmt.len(md, u, 2)) +
-        kv('Entry cover', HB.fmt.len(b.plan.entryDepth, u, 2)) +
+        kv('Entry pit depth', HB.fmt.len(b.plan.entryDepth, u, 2)) +
         kv('Exit cover', HB.fmt.len(b.plan.exitDepth, u, 2)) +
         kv('Pipe \u2300', HB.fmt.dia(b.plan.pipeDiameter)) +
         kv('Reamer \u2300', HB.fmt.dia(b.plan.reamerDiameter)) +

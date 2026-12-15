@@ -42,7 +42,6 @@
     var loggedDepths = (bore.rods || []).map(function (r) { return G.num(r.depth, 0); });
     var maxD = Math.max(
       G.maxDepth(plan),
-      G.num(plan.entryDepth, 0),
       G.num(plan.exitDepth, 0),
       loggedDepths.length ? Math.max.apply(null, loggedDepths) : 0,
       1
@@ -162,7 +161,7 @@
     });
 
     // entry / exit markers
-    var ex = X(0), ey = Y(G.num(plan.entryDepth, 0));
+    var ex = X(0), ey = Y(0);   // entry is at ground level
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
@@ -441,7 +440,7 @@
 
       // entry / exit markers
       add(L.circleMarker([e.lat, e.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#27ae60', fillOpacity: 1 })
-        .addTo(map).bindTooltip('ENTRY \u00B7 cover ' + HB.fmt.len(bore.plan.entryDepth, bore.units, 2), { direction: 'top' }));
+        .addTo(map).bindTooltip('ENTRY', { direction: 'top' }));
       add(L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#eb5757', fillOpacity: 1 })
         .addTo(map).bindTooltip('EXIT \u00B7 cover ' + HB.fmt.len(bore.plan.exitDepth, bore.units, 2), { direction: 'top' }));
 
