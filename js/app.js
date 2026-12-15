@@ -206,10 +206,10 @@
           horizontalLength: runLen(),
           entryDepth: numv(cur, 'as-epit', 0),
           exitDepth: numv(cur, 'as-xpit', 0),
-          entryAngle: HB.anglePct() ? HB.pctToDeg(numv(cur, 'as-angle', 0)) : numv(cur, 'as-angle', 0),
+          entryAngle: (function () { var v = numv(cur, 'as-angle', ''); return v === '' ? null : (HB.anglePct() ? HB.pctToDeg(G.num(v, 0)) : G.num(v, 0)); })(),
           maxRodBend: numv(cur, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0),
           pipeDiameter: numv(cur, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9),
-          reamerDiameter: numv(cur, 'as-reamer', 0),
+          reamerDiameter: (function () { var v = numv(cur, 'as-reamer', ''); return v === '' ? null : G.num(v, 0); })(),
           entryGPS: st.entryGPS, exitGPS: st.exitGPS
         },
         rods: [], utilities: []
@@ -245,7 +245,7 @@
         h = '<label class="field"><span>Run length (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-run" type="number" step="0.1" value="' + (numv(w, 'as-run', '') === '' ? '' : numv(w, 'as-run', 0)) + '" placeholder="' + (st.entryGPS && st.exitGPS ? 'from GPS ' + runLen() : 'horizontal distance') + '"></label>' +
           '<div class="grid2">' +
           '<label class="field"><span>Product / pipe ⌀ (in)</span><input class="input" id="as-pipe" type="number" step="0.25" value="' + numv(w, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9) + '"></label>' +
-          '<label class="field"><span>Final hole ⌀ (in)</span><input class="input" id="as-reamer" type="number" step="0.25" value="' + numv(w, 'as-reamer', 0) + '" placeholder="reamed size"></label>' +
+          '<label class="field"><span>Final hole ⌀ (in)</span><input class="input" id="as-reamer" type="number" step="0.25" value="' + (numv(w, 'as-reamer', '') === '' ? '' : numv(w, 'as-reamer', 0)) + '" placeholder="' + HB.recReamer({ pipeDiameter: numv(w, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9) }) + ' rec"></label>' +
           '</div>' +
           '<p class="hint">Clearances are checked against the final (reamed) hole, not the pilot.</p>';
       } else if (i === 4) {
@@ -293,9 +293,9 @@
       Object.assign(b.plan, stub.plan);
       var angV = saved['as-angle'];
       var spc = G.startPlan(b);
-      var angDeg = (angV === undefined || angV === '') ? spc.recAngle : (HB.anglePct() ? HB.pctToDeg(G.num(angV, 0)) : G.num(angV, 0));
-      b.plan.entryAngle = +angDeg.toFixed(2);
-      b.plan.exitAngle = -b.plan.entryAngle;
+      var blankAng = (angV === undefined || angV === '');
+      b.plan.entryAngle = blankAng ? null : +(HB.anglePct() ? HB.pctToDeg(G.num(angV, 0)) : G.num(angV, 0)).toFixed(2);
+      b.plan.exitAngle = b.plan.entryAngle == null ? null : -b.plan.entryAngle;
       b.utilities = st.utils.slice();
       var created = HB.store.addBore(b);
       HB.closeModal();
@@ -404,6 +404,11 @@
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
+  // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
+  HB.recReamer = function (plan) {
+    var p = G.num(plan.pipeDiameter, 0);
+    return p > 0 ? Math.round(p * 1.5 * 2) / 2 : 0;
+  };
   HB.degToPct = function (deg) { return Math.tan(deg * Math.PI / 180) * 100; };
   HB.pctToDeg = function (p) { return Math.atan(p / 100) * 180 / Math.PI; };
 
@@ -425,10 +430,10 @@
         horizontalLength: 100,
         entryDepth: 2,
         exitDepth: 6,
-        entryAngle: 0,
-        exitAngle: 0,
+        entryAngle: null,      // blank = follow the app recommendation
+        exitAngle: null,
         pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
-        reamerDiameter: 18,     // inches
+        reamerDiameter: null,  // blank = recommended (1.5× pipe ⌀)
         maxRodBend: s.defMaxRodBend != null ? s.defMaxRodBend : 0,    // % — 0 = off
         product: '',
         entryGPS: null,

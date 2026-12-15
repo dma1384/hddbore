@@ -18,14 +18,32 @@
   /* ---------- hermite S-curve depth profile ---------- */
 
   // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
+  // Effective entry/exit angles: typed values win; a blank angle means
+  // "follow the recommendation" — the average grade to the exit clamped by
+  // max rod bend, mirrored at the exit — so the design re-recommends itself
+  // whenever the run or depths change, until the operator overrides it.
+  function effAngles(plan) {
+    var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
+    var L = num(plan.horizontalLength, 0);
+    var cap = num(plan.maxRodBend, 0);
+    var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
+    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avg)) : avg;
+    var recA = Math.atan(recG / 100) / DEG;
+    return {
+      a0: (plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0),
+      a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0)
+    };
+  }
+
   function makeDepthFn(plan) {
     var L = num(plan.horizontalLength, 0) || 1;
     // The rig sits at ground level angling into the entry pit; the BIT enters
     // the ground at the pit floor, so the curve starts at the pit depth.
     var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
-    var a0 = num(plan.entryAngle, 0) * DEG;
-    var a1 = num(plan.exitAngle, 0) * DEG;
+    var ea = effAngles(plan);
+    var a0 = ea.a0 * DEG;
+    var a1 = ea.a1 * DEG;
     // Control points: entry, any crossing targets (placed by horizontal
     // fraction), exit — the curve is laid THROUGH every target so required
     // depths at creeks/rivers/buildings are honoured by the design.
@@ -327,7 +345,7 @@
     var D = boreDepthAtStation(bore, num(u.station, 0));  // actual bore depth here
     // clearance is measured against the FINISHED (reamed) envelope, not the
     // pilot centreline — the reamed hole is what passes the utility.
-    var envDia = num(bore.plan.reamerDiameter, 0) > 0 ? num(bore.plan.reamerDiameter, 0) : num(bore.plan.pipeDiameter, 0);
+    var envDia = num(bore.plan.reamerDiameter, 0) > 0 ? num(bore.plan.reamerDiameter, 0) : 1.5 * num(bore.plan.pipeDiameter, 0);
     var pipeR = inchTo(units, envDia) / 2;
     var crossing = u.crossing === 'over' ? 'over' : 'under';
     var cover = num(u.cover, 0);                          // soil gap between bore & utility
@@ -467,6 +485,7 @@
 
   var G = {
     makeDepthFn: makeDepthFn,
+    effAngles: effAngles,
     alongHoleLength: alongHoleLength,
     plannedDepthAtStation: plannedDepthAtStation,
     plannedProfile: plannedProfile,

@@ -183,7 +183,7 @@
           '</div>' +
           '<div class="grid2">' +
             planNum('Product / pipe \u2300', 'pipeDiameter', b, 0.25, 'in') +
-            planNum('Reamer \u2300', 'reamerDiameter', b, 0.25, 'in') +
+            '<label class="field"><span>Reamer \u2300 (in)</span><input class="input" type="number" step="0.25" data-plan="reamerDiameter" value="' + (b.plan.reamerDiameter == null ? '' : G.num(b.plan.reamerDiameter, 0)) + '" placeholder="' + HB.recReamer(b.plan) + ' rec"></label>' +
           '</div>' +
           '<div class="grid2">' +
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
@@ -263,8 +263,9 @@
     HB.$$('#tab-body [data-plan]').forEach(function (inp) {
       inp.addEventListener('change', function () {
         var f = inp.dataset.plan;
-        b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
-        if ((f === 'entryAngle' || f === 'exitAngle') && HB.anglePct()) b.plan[f] = +HB.pctToDeg(G.num(inp.value, 0)).toFixed(2);
+        b.plan[f] = inp.value === '' ? (f === 'product' ? '' : null)
+          : (f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0));
+        if ((f === 'entryAngle' || f === 'exitAngle') && inp.value !== '' && HB.anglePct()) b.plan[f] = +HB.pctToDeg(G.num(inp.value, 0)).toFixed(2);
         if (f === 'horizontalLength') b.plan._runManual = true;
         if (f === 'entryAngle' || f === 'exitAngle') b.plan._anglesTouched = true;
         HB.store.updateBore(b);
@@ -387,14 +388,20 @@
     return '<label class="field"><span>' + label + ' (' + ul + ')</span>' +
       '<input class="input" type="number" step="' + step + '" data-plan="' + field + '" value="' + G.num(b.plan[field], 0) + '"></label>';
   }
-  // angle fields follow the settings readout: percent-first by default
+  // angle fields follow the settings readout: percent-first by default.
+  // Blank = follow the recommendation (shown as placeholder).
   function angleNum(label, field, b) {
+    var v = b.plan[field];
+    var ea = G.effAngles(b.plan);
+    var recDeg = field === 'entryAngle' ? ea.a0 : -ea.a1;
     if (HB.anglePct()) {
-      var pct = HB.degToPct(G.num(b.plan[field], 0));
+      var pct = (v == null || v === '') ? null : HB.degToPct(G.num(v, 0));
       return '<label class="field"><span>' + label + ' (% grade)</span>' +
-        '<input class="input" type="number" step="0.1" data-plan="' + field + '" value="' + (+pct.toFixed(2)) + '"></label>';
+        '<input class="input" type="number" step="0.1" data-plan="' + field + '" value="' + (pct == null ? '' : +pct.toFixed(2)) + '" placeholder="' + +HB.degToPct(recDeg).toFixed(2) + ' rec"></label>';
     }
-    return planNum(label + ' (\u00B0)', field, b, 0.5);
+    var deg = (v == null || v === '') ? '' : G.num(v, 0);
+    return '<label class="field"><span>' + label + ' (\u00B0)</span>' +
+      '<input class="input" type="number" step="0.5" data-plan="' + field + '" value="' + deg + '" placeholder="' + recDeg.toFixed(1) + ' rec"></label>';
   }
   function planText(label, field, b) {
     return '<label class="field"><span>' + label + '</span>' +
@@ -529,8 +536,8 @@
           bits.push('run ' + HB.fmt.len(b.plan.horizontalLength, b.units, 0));
           if (!b.plan._anglesTouched) {
             var sp0 = G.startPlan(b);
-            b.plan.entryAngle = +sp0.recAngle.toFixed(1);
-            b.plan.exitAngle = +(-sp0.recAngle).toFixed(1);
+            if (b.plan.entryAngle != null) b.plan.entryAngle = +sp0.recAngle.toFixed(1);
+            if (b.plan.exitAngle != null) b.plan.exitAngle = +(-sp0.recAngle).toFixed(1);
             bits.push(HB.anglePct() ? 'pitch ' + HB.degToPct(sp0.recAngle).toFixed(1) + '%' : 'angles ' + sp0.recAngle.toFixed(1) + '\u00B0');
           }
         }

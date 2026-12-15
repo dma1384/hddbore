@@ -344,7 +344,8 @@ ok('assisted plan wizard creates a filled bore', () => {
   if (!b.plan.entryGPS || !b.plan.exitGPS) throw new Error('GPS not carried through wizard');
   if (!(b.plan.horizontalLength > 0)) throw new Error('run not derived from GPS');
   if (b.plan.entryDepth !== 3 || b.plan.exitDepth !== 8) throw new Error('pit depths lost between steps');
-  if (!(b.plan.entryAngle > 0)) throw new Error('blank angle should auto-fill with recommended');
+  if (b.plan.entryAngle !== null || b.plan.exitAngle !== null) throw new Error('blank angle should stay recommendation-following');
+  if (b.plan.reamerDiameter !== null) throw new Error('blank reamer should stay recommendation-following');
   if (b.plan.rodLength !== 10) throw new Error('rod length lost between steps');
   if (b.utilities.length !== 1 || !(b.utilities[0].station > 0)) throw new Error('wizard utility not carried through');
   if (b.utilities[0].depth !== 36) throw new Error('wizard utility depth not inches');
@@ -397,6 +398,19 @@ ok('crossing targets shape the design curve', () => {
   if (Math.abs(G.makeDepthFn(b.plan)(0) - G.num(b.plan.entryDepth, 0)) > 1e-6) throw new Error('entry moved');
   if (Math.abs(G.makeDepthFn(b.plan)(1) - G.num(b.plan.exitDepth, 0)) > 1e-6) throw new Error('exit moved');
   b.plan.targets = [];
+});
+
+ok('blank angle/reamer follow recommendations', () => {
+  const b = HB.newBore({ name: 'rec-test' });
+  if (b.plan.entryAngle !== null || b.plan.exitAngle !== null || b.plan.reamerDiameter !== null) throw new Error('new bore should leave angle/reamer to the recommendation');
+  const ea = G.effAngles(b.plan);
+  if (!(Math.abs(ea.a0) > 0)) throw new Error('recommended entry angle should be non-zero for a dropping bore');
+  if (Math.abs(ea.a1 + ea.a0) > 1e-9) throw new Error('recommended exit should mirror entry');
+  if (HB.recReamer({ pipeDiameter: 12 }) !== 18) throw new Error('rec reamer should be 1.5x pipe');
+  // with blank angles the design still drops: mid-curve deeper than entry
+  b.plan.entryDepth = 0; b.plan.exitDepth = 9; b.plan.horizontalLength = 100;
+  const f = G.makeDepthFn(b.plan);
+  if (!(f(0.5) > f(0))) throw new Error('recommended angles should produce a dropping curve');
 });
 
 ok('rod navigation switches between rods', () => {
