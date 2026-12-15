@@ -350,6 +350,17 @@ ok('assisted plan wizard creates a filled bore', () => {
   if (b.utilities[0].depth !== 36) throw new Error('wizard utility depth not inches');
 });
 
+ok('manual surveyed coords + deep links on the plan tab', () => {
+  HB.renderBore(bore, { tab: 'plan' });
+  const doc = w.document;
+  doc.querySelector('#gps-entry-lat').value = '-33.86';
+  doc.querySelector('#gps-entry-lng').value = '151.2';
+  doc.querySelector('#gps-entry-lat').dispatchEvent(new w.Event('change', { bubbles: true }));
+  const b = HB.store.getBore(bore.id);
+  if (!b.plan.entryGPS || b.plan.entryGPS.lat !== -33.86 || b.plan.entryGPS.lng !== 151.2) throw new Error('manual coords not saved');
+  if (!doc.querySelector('[data-dir]') || !doc.querySelector('[data-sat]')) throw new Error('deep-link buttons missing');
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

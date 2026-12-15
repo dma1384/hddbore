@@ -192,16 +192,30 @@
         '<div class="panel">' +
           '<h3 class="panel-title">GPS positions</h3>' +
           '<div class="gps-row">' +
-            '<div class="gps-cell"><b>Entry</b><div id="gps-entry" class="gps-val">' + gpsText(b.plan.entryGPS) + '</div></div>' +
+            '<div class="gps-cell"><b>Entry</b>' +
+              '<div class="grid2" style="margin:4px 0">' +
+                '<input class="input" type="number" step="0.00001" id="gps-entry-lat" placeholder="lat" value="' + (b.plan.entryGPS ? b.plan.entryGPS.lat : '') + '">' +
+                '<input class="input" type="number" step="0.00001" id="gps-entry-lng" placeholder="lng" value="' + (b.plan.entryGPS ? b.plan.entryGPS.lng : '') + '">' +
+              '</div>' +
+              '<div id="gps-entry" class="gps-val small">' + gpsText(b.plan.entryGPS) + '</div>' +
+            '</div>' +
             '<button class="btn small" data-gps="entry">Use my location</button>' +
           '</div>' +
           '<div class="gps-row">' +
-            '<div class="gps-cell"><b>Exit</b><div id="gps-exit" class="gps-val">' + gpsText(b.plan.exitGPS) + '</div></div>' +
+            '<div class="gps-cell"><b>Exit</b>' +
+              '<div class="grid2" style="margin:4px 0">' +
+                '<input class="input" type="number" step="0.00001" id="gps-exit-lat" placeholder="lat" value="' + (b.plan.exitGPS ? b.plan.exitGPS.lat : '') + '">' +
+                '<input class="input" type="number" step="0.00001" id="gps-exit-lng" placeholder="lng" value="' + (b.plan.exitGPS ? b.plan.exitGPS.lng : '') + '">' +
+              '</div>' +
+              '<div id="gps-exit" class="gps-val small">' + gpsText(b.plan.exitGPS) + '</div>' +
+            '</div>' +
             '<button class="btn small" data-gps="exit">Use my location</button>' +
           '</div>' +
           '<div class="row-btns">' +
             '<button class="btn ghost small" data-measure>\uD83D\uDCD0 Measure run from GPS</button>' +
             '<button class="btn ghost small" data-cleargps>Clear GPS</button>' +
+            '<button class="btn ghost small" data-dir>\uD83E\uDDED Directions</button>' +
+            '<button class="btn ghost small" data-sat>\uD83D\uDEF0 Satellite</button>' +
           '</div>' +
           '<p class="hint">Stand at the entry (or exit) point and tap &ldquo;Use my location&rdquo;. Then &ldquo;Measure run&rdquo; fills the run length from the two GPS points.</p>' +
         '</div>' +
@@ -231,6 +245,33 @@
     });
 
     HB.on(body, 'click', '[data-gps]', function (e, t) { grabGPS(b, t.dataset.gps); });
+    ['entry', 'exit'].forEach(function (p) {
+      ['lat', 'lng'].forEach(function (c) {
+        var el = HB.$('#gps-' + p + '-' + c);
+        if (el) el.addEventListener('change', function () {
+          var la = parseFloat(HB.$('#gps-' + p + '-lat').value);
+          var ln = parseFloat(HB.$('#gps-' + p + '-lng').value);
+          b.plan[p === 'entry' ? 'entryGPS' : 'exitGPS'] = (isFinite(la) && isFinite(ln)) ? { lat: la, lng: ln } : null;
+          HB.store.updateBore(b);
+          remeasureUtilityStations(b);
+          refreshPlanDerived(b);
+        });
+      });
+    });
+    HB.on(body, 'click', '[data-dir]', function () {
+      var e = b.plan.entryGPS, x = b.plan.exitGPS;
+      var url = (e && x)
+        ? 'https://www.google.com/maps/dir/?api=1&origin=' + e.lat + ',' + e.lng + '&destination=' + x.lat + ',' + x.lng + '&travelmode=driving'
+        : 'https://www.google.com/maps';
+      window.open(url, '_blank', 'noopener');
+    });
+    HB.on(body, 'click', '[data-sat]', function () {
+      var e = b.plan.entryGPS, x = b.plan.exitGPS;
+      var url = 'https://www.google.com/maps';
+      if (e && x) url = 'https://www.google.com/maps/@' + ((e.lat + x.lat) / 2) + ',' + ((e.lng + x.lng) / 2) + ',17z';
+      else if (e) url = 'https://www.google.com/maps/@' + e.lat + ',' + e.lng + ',17z';
+      window.open(url, '_blank', 'noopener');
+    });
     HB.on(body, 'click', '[data-measure]', function () {
       if (b.plan.entryGPS && b.plan.exitGPS) {
         var m = G.haversine(b.plan.entryGPS, b.plan.exitGPS);

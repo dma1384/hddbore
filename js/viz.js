@@ -455,15 +455,18 @@
       add(L.circleMarker([x.lat, x.lng], { radius: 8, color: '#fff', weight: 2, fillColor: '#eb5757', fillOpacity: 1 })
         .addTo(map).bindTooltip('EXIT \u00B7 cover ' + HB.fmt.len(bore.plan.exitDepth, bore.units, 2), { direction: 'top' }));
 
-      // utilities
+      // utilities — coloured by clearance status, tap for the detail popup
       (bore.utilities || []).forEach(function (ut) {
         var ll = ut.gps ? [ut.gps.lat, ut.gps.lng] : latLngOf(bore, G.num(ut.station, 0));
         if (!ll) return;
         var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
-        var mk = add(L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: ty.color, fillOpacity: 1 }).addTo(map));
-        mk.bindTooltip(ty.icon + ' ' + HB.esc(ut.name) + '<br>station ' + HB.fmt.len(ut.station, bore.units, 1) +
-          '<br>depth ' + HB.fmt.len(ut.depth, bore.units, 2) +
-          (ut.gps ? '<br>\uD83D\uDCCD GPS located' : ''), { direction: 'top' });
+        var c = G.utilityCover(bore, ut);
+        var col = { ok: '#27ae60', low: '#f2994a', clash: '#eb5757', 'wrong-way': '#9b51e0' }[c.status] || ty.color;
+        var mk = add(L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: col, fillOpacity: 1 }).addTo(map));
+        mk.bindPopup('<b>' + ty.icon + ' ' + HB.esc(ut.name) + '</b><br>station ' + HB.fmt.len(ut.station, bore.units, 1) +
+          '<br>depth ' + HB.fmt.dia(ut.depth) + ' · clearance ' + HB.fmt.len(c.clearance, bore.units, 2) +
+          '<br><b>' + c.status.toUpperCase() + '</b>' + (ut.gps ? ' · \uD83D\uDCCD GPS located' : ''));
+        mk.bindTooltip(ty.icon + ' ' + HB.esc(ut.name) + ' · ' + c.status, { direction: 'top' });
         bounds.push(ll);
       });
       } catch (err) {
