@@ -413,6 +413,20 @@ ok('blank angle/reamer follow recommendations', () => {
   if (!(f(0.5) > f(0))) throw new Error('recommended angles should produce a dropping curve');
 });
 
+ok('utilities plot inside the profile (inches converted)', () => {
+  HB.renderBore(bore, { tab: 'utilities' });
+  const svg = w.document.querySelector('#ut-profile svg');
+  if (!svg) throw new Error('no profile svg');
+  const utDots = [...svg.querySelectorAll('circle')].filter((c) => c.getAttribute('r') === '5');
+  if (!utDots.length) throw new Error('no utility dots on profile');
+  const vb = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
+  const h = vb[3] || 300;
+  utDots.forEach((c) => {
+    const cy = parseFloat(c.getAttribute('cy'));
+    if (!(cy >= 0 && cy <= h + 1)) throw new Error('utility dot outside plot: cy=' + cy);
+  });
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

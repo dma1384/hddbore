@@ -147,7 +147,7 @@
       bore.utilities.forEach(function (ut) {
         var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
         var ux = X(G.num(ut.station, 0));
-        var uy = Y(G.num(ut.depth, 0));
+        var uy = Y(G.inchTo(bore.units || 'm', G.num(ut.depth, 0)));   // depth stored in inches
         if (ux < padL - 2 || ux > padL + plotW + 2) return;
         svg.push('<line x1="' + ux + '" y1="' + padT + '" x2="' + ux + '" y2="' + uy + '" class="ut-drop" stroke="' + ty.color + '"/>');
         svg.push('<circle cx="' + ux + '" cy="' + uy + '" r="5" fill="' + ty.color + '" stroke="#fff" stroke-width="1.5"/>');
