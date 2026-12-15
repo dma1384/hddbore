@@ -1097,6 +1097,7 @@
     HB.store.load();
 
     HB.$('#btn-new').addEventListener('click', createBoreFlow);
+    HB.$('#btn-assist').addEventListener('click', HB.assist);
     HB.$('#btn-settings').addEventListener('click', HB.openSettings);
     HB.$('#btn-theme').addEventListener('click', HB.theme.toggle);
     HB.theme.apply();

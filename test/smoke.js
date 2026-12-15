@@ -300,7 +300,8 @@ ok('prelim shows rig row + pitch column + straight rod-1 penetration', () => {
 
 ok('assisted plan wizard creates a filled bore', () => {
   const before = HB.store.bores().length;
-  HB.assist();
+  HB.renderDashboard();
+  w.document.querySelector('#btn-assist').click();   // the real button, not the function
   const doc = w.document;
   const modal = doc.querySelector('#modal-root .modal, #modal-root > *');
   if (!modal) throw new Error('assist modal did not open');
