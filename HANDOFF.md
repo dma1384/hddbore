@@ -7,7 +7,38 @@
 locator's display, it OCR-reads the depth/angle and fills the form, calculates
 per-rod percentages, tracks utility crossings / reaming / mud, draws the bore on a
 satellite map + depth profile, and exports a CSV or a full PDF report. Everything
-lives in `localStorage` (installable PWA). Vanilla JS, no build step, no framework.
+lives in `localStorage`. Installable PWA **and** a shareable single-file build.
+Vanilla JS, no build step, no framework.
+
+---
+
+## Where we left off (read this before anything else)
+
+**State:** committed at `9b93965` (working tree clean, 39/39 smoke checks green).
+The user is doing **real-world field testing** between sessions; their feedback
+trages into the ideas list below.
+
+**Agreed pending work (their "#1 and #2"):**
+1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
+   (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a
+   share/QR affordance). Rebuild anytime: `npm run build:single`.
+2. **#2 GitHub Pages** — repo is plain static files, relative `start_url`/`scope`
+   so it works under a subpath. Steps when ready:
+   ```bash
+   git remote add origin git@github.com:<user>/<repo>.git   # (or https)
+   git push -u origin main
+   # then GitHub → Settings → Pages → Deploy from a branch → main / (root)
+   ```
+   or Netlify-drop the folder. From the public https origin: install banner,
+   offline SW and share-link all work; the LAN cert story below stops mattering.
+   No `gh` CLI in this workspace — the Pages toggle is a manual click.
+
+**Session history (what changed lately, newest first):** standalone single-file
+build + builder gotcha; SW v6 self-heal + offline floor page + online/offline
+toasts; CA→leaf cert chain that follows the LAN + `/trust.mobileconfig`;
+3-state install button + settings diagnostics; dark/light/auto theme; profile
+zoom + reset; prelim rod schedule + profile rings; utility GPS auto-station;
+map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 
 ---
 
@@ -16,7 +47,9 @@ lives in `localStorage` (installable PWA). Vanilla JS, no build step, no framewo
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (38 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (39 checks, runs REAL Leaflet)
+npm run build        # tools/make-icons.js + tools/make-single.js
+npm run build:single # just the single-file build → hddbore-standalone.html
 ```
 
 - Open the URL the server prints. On a phone use the **`https://<lan-ip>:8443`**
@@ -25,21 +58,21 @@ npm test             # jsdom smoke test (38 checks, runs REAL Leaflet)
   node-forge): a local CA (`.cert/ca.pem`, generated once) signs leaf server
   certs that regenerate whenever the addresses change (`.cert/ips.json` tracks
   `{ips, caFp}`) — so **devices trust the CA once** and IP changes never need
-  re-trusting. `ca.crt` (= the CA) is served at `/ca.crt`; Settings links it as
-  "Trust the certificate" (iPhone: profile + Certificate Trust Settings;
-  Android: Settings → Security → CA cert, then force-stop Chrome). The iOS path
-  is a **`/trust.mobileconfig`** route (cached plist embedding the CA DER) — a
-  bare `.crt` tap doesn't always raise iOS's "Profile Downloaded" sheet, a
-  mobileconfig always does. Settings also shows a **diagnostics line**
-  (`#st-diag`): secure · standalone · service-worker state · whether
-  `beforeinstallprompt` fired · manifest icon count — read it first when a
-  device "won't install".
-  **Gotchas, both verified empirically:** (1) `selfsigned` only honours SANs via
+  re-trusting. `ca.crt` (= the CA) is served at `/ca.crt`; Settings links it.
+  iPhone path = **`/trust.mobileconfig`** (cached plist embedding the CA DER —
+  a bare `.crt` tap doesn't always raise iOS's "Profile Downloaded" sheet);
+  Android = Settings → Security → install as **CA certificate**, then
+  **force-stop Chrome** (trust store is read at process start). Settings also
+  shows a **diagnostics line** (`#st-diag`): secure · standalone ·
+  service-worker state · whether `beforeinstallprompt` fired · manifest icon
+  count — read it first when a device "won't install".
+  **Gotchas, verified empirically:** (1) `selfsigned` only honours SANs via
   `extensions: [{name:'subjectAltName', altNames:[…]}]` with `ip:` keys — a
   top-level `opts.altNames` silently yields a bogus example.org SAN;
-  (2) node's TLS `cert: [a, b]` pairs the private key with the **last** entry,
-  so the chain is passed root-first: `cert: [caPem, leafPem]`. Check any cert
-  with `new crypto.X509Certificate(fs.readFileSync('ca.crt')).subjectAltName`.
+  (2) node's TLS `cert:` array pairs the private key with the **last** entry —
+  the working form is one concatenated PEM (`cert: leafPem + caPem`), which also
+  ships the full chain. Check any cert with
+  `new crypto.X509Certificate(fs.readFileSync('ca.crt')).subjectAltName`.
 - Camera + GPS need a **secure context** (https or localhost) — that's why the
   default server is HTTPS. Over plain `http` on a LAN IP Chrome silently blocks them.
 - Empty dashboard → **Load demo data** seeds two realistic bores — **geo-anchored**:
@@ -51,22 +84,17 @@ npm test             # jsdom smoke test (38 checks, runs REAL Leaflet)
 
 1. **LAN dev** — `npm start` + `https://<lan-ip>:8443`. Camera/GPS/install all
    work; great for development and same-Wi-Fi phones.
-2. **Standalone single file** — `npm run build:single` (or `npm run build` for
-   icons too) → **`hddbore-standalone.html`** (~371 KB): every CSS/JS/icon
-   inlined, manifest as a data-URI. Email it, AirDrop it, USB it, double-tap it
-   — **no server, no network** (OCR's Tesseract CDN is the only optional fetch;
-   `readLocator` degrades to `null` without it). Settings has an **"App file
-   (1 HTML)"** download link. Built by `tools/make-single.js` — **gotcha:** its
-   `String.replace` calls must use *function* replacements, because the inlined
-   code contains `$`/`$$` (e.g. `HB.$$`) which string replacements would eat.
-   Smoke-tested by booting the built file in jsdom ("standalone single-file
-   build boots").
-3. **Public URL** (share a link / install from anywhere): the repo is plain
-   static files — push to GitHub and enable **Pages** (or drop the folder into
-   Netlify). `start_url`/`scope` are relative (`"."`) so it works under a
-   subpath like `/hddbore/`. From a public https origin the full PWA installs
-   (banner + offline SW) and the same URL is the share link; the cert pain and
-   the LAN cert story (`.cert/`, `ca.crt`, mobileconfig) only matter for tier 1.
+2. **Standalone single file** — `npm run build:single` → **`hddbore-standalone.html`**
+   (~371 KB): every CSS/JS/icon inlined, manifest as a data-URI. Email it,
+   AirDrop it, USB it, double-tap it — **no server, no network** (OCR's Tesseract
+   CDN is the only optional fetch; `readLocator` degrades to `null` without it).
+   Settings has an **"App file (1 HTML)"** download link. Built by
+   `tools/make-single.js` — **gotcha:** its `String.replace` calls must use
+   *function* replacements, because the inlined code contains `$`/`$$` (e.g.
+   `HB.$$`) which string replacements eat. Smoke-tested by booting the built
+   file in jsdom ("standalone single-file build boots").
+3. **Public URL** — see "Where we left off" #2 (GitHub Pages / Netlify drop).
+
 - `node server.js [port] [http|https]` — zero-dependency static server.
 
 ---
@@ -75,21 +103,29 @@ npm test             # jsdom smoke test (38 checks, runs REAL Leaflet)
 
 ```
 index.html            app shell (loads vendor/leaflet, tesseract CDN, js/*)
-styles.css            all styling (incl. print/PDF report styles)
+styles.css            all styling (incl. print/PDF report + dark theme)
 manifest.webmanifest  PWA manifest (id, standalone, PNG any/maskable icons)
-sw.js                 service worker — network-first + tile cache-first, auto-reload on update
+sw.js                 service worker v6 — network-first + tile cache-first,
+                      self-healing precache on activate, offline floor page,
+                      auto-reload on update
 icon.svg              app icon (vector source of truth)
 icons/                generated PNGs: icon-192, icon-512, icon-maskable-512,
-                      apple-touch-icon (180) — regenerate with `node tools/make-icons.js`
+                      apple-touch-icon (180) — regenerate: node tools/make-icons.js
 tools/make-icons.js   zero-dep PNG rasteriser for the icons (zlib only)
-server.js             dev server (HTTPS default, self-signed cert via `selfsigned`)
+tools/make-single.js  zero-dep single-file builder → hddbore-standalone.html
+hddbore-standalone.html  built artifact (regenerate; don't hand-edit)
+ca.crt                copy of the local CA cert (download/trust; served at /ca.crt)
+.cert/                ca.pem+ca.key (CA), cert.pem+key.pem (leaf), ips.json ({ips,caFp})
+server.js             dev server (HTTPS default; CA→leaf cert; /trust.mobileconfig)
 vendor/leaflet.js     Leaflet 1.9.4 (vendored so the app works offline + tests use it)
 vendor/leaflet.css
 js/geom.js            PURE calculation core (no DOM) — the "brain". Unit-testable.
-js/app.js             store, router, dashboard, settings, import/export, demo seed, CSV
-js/bore.js            bore header + tabs: plan, rod log, utilities, reaming, mud, map, photos + PDF report
-js/viz.js             SVG profile, Leaflet map, camera + OCR (Tesseract), lightbox
-test/smoke.js         jsdom smoke test — boots the real app, exercises every tab
+js/app.js             store, router, dashboard, settings, theme, install, import/
+                      export, demo seed, CSV
+js/bore.js            bore header + tabs: plan, rod log, utilities, reaming, mud,
+                      map, photos + PDF report
+js/viz.js             SVG profile (zoomable), Leaflet map, camera + OCR, lightbox
+test/smoke.js         jsdom smoke test — boots the real app AND the standalone build
 ```
 
 Load order matters (all `defer`): `vendor/leaflet` → `geom` → `app` → `bore` → `viz`.
@@ -183,20 +219,29 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 - **Map** = Leaflet on **Esri World Imagery** (that *is* the SkyView/Maxar satellite
   layer — SkyView has no separate public tile endpoint). Switchable Topo/Street +
   labels overlay. Rod markers colour-coded by depth; per-rod GPS → tracked path.
-- **Service worker** = **network-first** for app shell/libs (fresh when online,
-  cache when offline) + **cache-first** for map tiles. `updatefound → reload once`
-  so asset updates land without a manual hard-reload. Bump `CACHE` when needed.
-  Icons are in PRECACHE too.
-- **PWA install** = works on every platform: manifest has `id` + standalone +
-  PNG 192/512 (any) + 512 maskable + SVG any (Chrome/Edge/Android install banner
-  via `beforeinstallprompt`); iPhone/iPad use the PNG `apple-touch-icon` (180,
-  full-bleed — iOS ignores SVG icons) + `apple-mobile-web-app-capable` meta
-  (Share → Add to Home Screen); macOS Safari docks it via the same manifest.
-  Chromium can stay quiet about `beforeinstallprompt` until engaged / a second
-  visit, so the **Settings install button is 3-state** (`HB.installState`):
-  `prompt` → native `prompt()`; `installed` (display-mode standalone) → toast;
-  `manual` → help modal with per-platform steps + **Refresh & re-check**
-  (forces `reg.update()` + reload, which unsticks Chrome's installability).
+  Map fit = `fitBounds(pad .32, maxZoom 16)` — deliberate: short bores used to
+  zoom to 17–18 and look "very zoomed in". Re-fits on window resize/rotation.
+- **Profile zoom** = wheel / pinch (1–10×), drag or 1-finger pan, double-click
+  zoom, ↺ reset button (`.p-reset`, hidden in print + compact). View state lives
+  on `host._pv` ({s, fx, fy}) so it survives re-renders; implemented as a
+  `viewBox` swap in `drawProfile` — `toVb()` maps pointer coords through the
+  current viewBox; clicks after a >8px drag are suppressed so pans don't trigger
+  rod highlights.
+- **Service worker (v6)** = **network-first** for app shell/libs + **cache-first**
+  for map tiles. `updatefound → reload once`. **Self-heal:** `activate` refills
+  the precache in *every* context (an installed app has its own cache partition —
+  this is what makes offline launches work after one online visit). Navigation
+  misses fall back to cached `index.html`, then to a friendly "needs one online
+  visit" page. App toasts on `online`/`offline` events. Bump `CACHE` on changes.
+- **PWA install** = manifest has `id` + standalone + PNG 192/512 (any) + 512
+  maskable + SVG any (Chromium install banner via `beforeinstallprompt`);
+  iPhone/iPad use the PNG `apple-touch-icon` (180, full-bleed — iOS ignores SVG
+  icons) + `apple-mobile-web-app-capable` meta (Share → Add to Home Screen);
+  macOS Safari docks via the manifest. Chromium can stay quiet about
+  `beforeinstallprompt` until engaged / a second visit, so the **Settings install
+  button is 3-state** (`HB.installState`): `prompt` → native `prompt()`;
+  `installed` (display-mode standalone) → toast; `manual` → help modal with
+  per-platform steps + **Refresh & re-check** (forces `reg.update()` + reload).
   Init also nudges `getRegistration().update()` on every load. Icons come from
   `tools/make-icons.js` (zero-dep rasteriser — edit the brand geometry there and
   re-run, don't hand-edit PNGs).
@@ -209,14 +254,8 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
   is wrapped in `@media screen`** so print/PDF is always light without any JS
   theme swap (printBore used to flip + restore the attribute; that stranded the
   app in day mode whenever `afterprint` didn't fire).
-- **Profile zoom** = the SVG profile is zoomable: wheel / pinch (1–10×), drag or
-  1-finger pan, double-click zoom, and a ↺ reset button (`.p-reset`, bottom-right,
-  hidden in print + compact). View state lives on `host._pv` ({s, fx, fy}) so it
-  survives re-renders (resize, rod highlight); implemented as a `viewBox` swap in
-  `drawProfile` — `toVb()` maps pointer coords through the current viewBox, and
-  clicks after a >8px drag are suppressed so pans don't trigger rod highlights.
-- **Map fit** = `fitBounds(pad .32, maxZoom 16)` — deliberate: short bores used to
-  zoom to 17–18 and look "very zoomed in".
+- **Grid/flex children** that can contain a wide table need `min-width: 0`
+  (grid items default to content min-width and stretch the page otherwise).
 
 ---
 
@@ -238,64 +277,87 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
    N times (N = render count) → N stacked `HB.ask` modals, and `closeModal`
    (`HB.$('#modal-root')`) closed the *oldest* one, leaving the visible modal
    stuck until ✕. Fixed with a one-time `view._hbWired` guard + `HB._modalEl`
-   tracking the live modal. Watch for the same pattern if you add delegated
-   listeners to any element that outlives a render.
+   tracking the live modal. Watch for the same pattern on any element that
+   outlives a render.
 5. **Page stretched wider than the device ("had to zoom out to fit")** — grid
    items default to `min-width: auto` (= content min-width), so the wide
    `.rod-table` (min-width 640px) inside a `.tab-grid`/`.log-layout` panel
    stretched the whole page past the phone width. Fixed with
-   `.tab-grid > *, .log-layout > * { min-width: 0 }` (tables scroll inside
-   `.table-wrap` instead) + `#rod-schedule .rod-table { min-width: 0 }`.
-   **Convention:** any grid/flex child that can contain a wide table needs
-   `min-width: 0`. Also: the map now **re-fits on window resize/rotation**
-   (debounced `invalidateSize` + `mapFollow` in `viz.js`) so it always follows
-   the device.
+   `.tab-grid > *, .log-layout > * { min-width: 0 }` + fluid schedule table.
+6. **Single-file build silently corrupting code** — `String.replace(regexp, str)`
+   interprets `$&`, `$'`, `` $` ``, `$$` in the replacement; app.js's `HB.$$`
+   became `HB.$` (second definition overwrote the first) and the built file
+   half-booted. Fixed: all replacements in `tools/make-single.js` use
+   *function* replacements. The smoke test now boots the built file, so a
+   regression can't hide again.
+7. **Installed app dead offline** — an installed PWA has its own cache partition;
+   the old SW tolerated precache failures, so an offline-first launch could find
+   an empty cache. Fixed by the v6 self-heal (activate refills) + offline floor
+   page. Remember: offline = SW cache; a fresh device needs ONE online visit.
+8. **Cert name-mismatch / not-secure saga** — three stacked causes: stale SANs
+   (selfsigned `altNames` placement), a cert whose IP list went stale when the
+   LAN changed (now auto-regenerates via `.cert/ips.json`), and a leaf acting as
+   its own anchor (now a real CA→leaf chain). See "Run & test" gotchas.
 
 ---
 
 ## Testing
 
-`test/smoke.js` boots the real app in **jsdom** with **real Leaflet** (vendored) —
-it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so the vector
-renderer actually runs and map errors surface. Tesseract + geolocation + canvas are
-stubbed (note: the geolocation stub must provide `coords.longitude`, not `lng`).
-It seeds demo data, renders **every tab**, and asserts the maths (per-rod %,
-utility crossing, rod bend, rod navigation, PDF report + site map, rod schedule,
-utility GPS auto-station, delete-bore modal, OCR, CSV, inches). **Run `npm test`
-after any change** — it's the safety net. A VirtualConsole filters jsdom's
-"Not implemented: navigation" warning (harmless blob: download anchors).
+`test/smoke.js` (39 checks) boots the real app in **jsdom** with **real Leaflet**
+(vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
+the vector renderer actually runs and map errors surface. Tesseract + geolocation
++ canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
+not `lng`; jsdom has **no `fetch`** — app code guards `window.fetch`). It seeds
+demo data, renders **every tab**, asserts the maths (per-rod %, utility crossing,
+rod bend, rod navigation, PDF report + site map, rod schedule + prelim rings,
+utility GPS auto-station, delete-bore modal, OCR, CSV, inches), checks the PWA
+manifest/icons, and **boots `hddbore-standalone.html` in a second JSDOM**
+(`runScripts:'dangerously'`). A VirtualConsole filters jsdom's "Not implemented:
+navigation / window.print" warnings (harmless). **Run `npm test` after any
+change** — it's the safety net.
 
 > jsdom gotcha: the deferred `init()`→`route()` fires on `DOMContentLoaded` *after*
 > synchronous script eval, so in ad-hoc node scripts `setTimeout(...,60)` before
 > driving the app (the committed test already handles this via its async runner).
+> Modal tests: `closeModal` removes the node after a 180ms fade — wait ~250ms
+> before counting `#modal-root`.
 
 ---
 
-## Tooling gotcha (for the assistant)
+## Tooling gotchas (for the assistant)
 
-The `edit` tool **intermittently fails on large multi-edit payloads** — it sometimes
-serialises the whole `edits` array as a string and drops `path`
-("edits.0: expected object, got string"). **Workaround:** keep edits to 1–2 per
-call, or fire several **single-edit** calls in parallel. Single edits are reliable.
-Also: `/tmp/...` paths differ between the bash shell and node on Windows — write
-temp files inside the project dir if node needs to read them.
+- The `edit` tool **intermittently fails on large multi-edit payloads** — keep
+  edits to 1–2 per call or fire single-edit calls in parallel. Single edits are
+  reliable.
+- `/tmp/...` paths differ between the bash shell and node on Windows — write
+  temp files inside the project dir if node needs to read them.
+- Windows git-bash: `taskkill //PID <n> //F` (double slashes). The dev server
+  survives turns only if launched detached (`nohup … &`); after editing
+  `server.js`/`sw.js`, kill the old listener on :8443 and relaunch.
+- `make-single.js` replacements must be functions (`$` patterns) — see bug #6.
+- Cert inspection one-liner:
+  `node -e "console.log(new (require('crypto').X509Certificate)(require('fs').readFileSync('ca.crt','utf8')).subjectAltName)"`.
 
 ---
 
 ## Ideas / next steps (not started)
 
+- **#1 / #2 from "Where we left off"** — standalone hand-out polish + GitHub Pages.
+- Triage real-world field-test feedback (camera OCR on real locator screens is
+  the big unknown; also GPS accuracy on site vs the demo geo-anchor).
 - PDF: company/logo header + signature line.
 - Reaming stages tied to specific rods ("rod 18 = where pre-ream 2 finished").
 - Mud entries surfaced on the profile/map, or a per-rod "losses" flag inline.
-- Snap a utility's GPS to the nearest bore station automatically.
+- Snap a utility's GPS to the nearest rod station (round the measured station).
 - Multi-bore dashboard analytics (totals by site/customer), or shareable read-only link.
-- PWA screenshots for the richer Android/desktop install UI (optional, not started).
+- PWA screenshots for the richer Android/desktop install UI (optional).
 
 ---
 
 ## Backup
 
-- **Git repo** initialised in this folder (history lives in `.git`).
+- **Git repo** in this folder — history: `cb7d2cd` (initial app) → `9b93965`
+  (everything since: PDF map, schedule, theme, PWA/install/cert, standalone build).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`). Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
-- `node_modules` is dev-only (jsdom, selfsigned) — recreate with `npm install`.
+- `node_modules` is dev-only (jsdom, selfsigned, node-forge) — recreate with `npm install`.
