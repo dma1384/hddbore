@@ -53,6 +53,10 @@
     },
     angle: function (v) {
       if (v == null || !isFinite(v)) return '—';
+      // percent-first when the settings toggle is on (its default)
+      if (HB.anglePct()) {
+        return (Math.tan((+v) * Math.PI / 180) * 100).toFixed(1) + '% (' + (+v).toFixed(1) + '\u00B0)';
+      }
       return (+v).toFixed(1) + '\u00B0';
     },
     dia: function (v) {
@@ -107,7 +111,7 @@
   function defaults() {
     return {
       version: 1,
-      settings: { units: 'ft', contractor: '', defaultSite: '', imagery: 'satellite', theme: null, _unitsUntouched: true, defRodLength: null, defMaxRodBend: null, defPipeDia: null },
+      settings: { units: 'ft', contractor: '', defaultSite: '', imagery: 'satellite', theme: null, _unitsUntouched: true, defRodLength: null, defMaxRodBend: null, defPipeDia: null, anglePct: true },
       bores: []
     };
   }
@@ -201,7 +205,7 @@
           horizontalLength: runLen(),
           entryDepth: numv(cur, 'as-epit', 0),
           exitDepth: numv(cur, 'as-xpit', 0),
-          entryAngle: numv(cur, 'as-angle', 0),
+          entryAngle: HB.anglePct() ? HB.pctToDeg(numv(cur, 'as-angle', 0)) : numv(cur, 'as-angle', 0),
           maxRodBend: numv(cur, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0),
           pipeDiameter: numv(cur, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9),
           reamerDiameter: numv(cur, 'as-reamer', 0),
@@ -230,7 +234,7 @@
       } else if (i === 2) {
         var sp = G.startPlan(planStub());
         h = '<div class="grid2">' +
-          '<label class="field"><span>Entry angle (deg, down +)</span><input class="input" id="as-angle" type="number" step="0.5" value="' + (numv(w, 'as-angle', '') === '' ? '' : numv(w, 'as-angle', 0)) + '" placeholder="auto ' + sp.recAngle.toFixed(1) + '"></label>' +
+          '<label class="field"><span>Entry angle (' + (HB.anglePct() ? '% grade, down +' : '\u00B0, down +') + ')</span><input class="input" id="as-angle" type="number" step="0.5" value="' + (numv(w, 'as-angle', '') === '' ? '' : (HB.anglePct() ? +HB.degToPct(numv(w, 'as-angle', 0)).toFixed(2) : numv(w, 'as-angle', 0))) + '" placeholder="auto ' + (HB.anglePct() ? HB.degToPct(sp.recAngle).toFixed(1) + '%' : sp.recAngle.toFixed(1) + '\u00B0') + '"></label>' +
           '<label class="field"><span>Max rod bend (%)</span><input class="input" id="as-maxbend" type="number" step="0.5" value="' + numv(w, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0) + '"></label>' +
           '</div>' +
           '<label class="field"><span>Rod length (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-rodlen" type="number" step="0.1" value="' + numv(w, 'as-rodlen', s.defRodLength != null ? s.defRodLength : 3) + '"></label>' +
@@ -265,7 +269,7 @@
         h = '<div class="summary-strip">' +
           si('Run (horiz)', HB.fmt.len(runLen(), s.units, 1)) +
           si('Rods', sp3.rods) +
-          si('Entry angle', (numv(w, 'as-angle', '') === '' ? sp3.recAngle.toFixed(1) + '° rec' : numv(w, 'as-angle', 0) + '°')) +
+          si('Entry angle', numv(w, 'as-angle', '') === '' ? (HB.anglePct() ? HB.degToPct(sp3.recAngle).toFixed(1) + '% rec' : sp3.recAngle.toFixed(1) + '\u00B0 rec') : (HB.anglePct() ? HB.degToPct(numv(w, 'as-angle', 0)).toFixed(1) + '%' : numv(w, 'as-angle', 0) + '\u00B0')) +
           si('Projected exit', HB.fmt.len(sp3.projected, s.units, 2)) +
           si('Exit target', HB.fmt.len(G.num(b.plan.exitDepth, 0), s.units, 2)) +
           si('Crossings', st.utils.length) +
@@ -288,7 +292,8 @@
       Object.assign(b.plan, stub.plan);
       var angV = saved['as-angle'];
       var spc = G.startPlan(b);
-      b.plan.entryAngle = (angV === undefined || angV === '') ? +spc.recAngle.toFixed(1) : G.num(angV, 0);
+      var angDeg = (angV === undefined || angV === '') ? spc.recAngle : (HB.anglePct() ? HB.pctToDeg(G.num(angV, 0)) : G.num(angV, 0));
+      b.plan.entryAngle = +angDeg.toFixed(2);
       b.plan.exitAngle = -b.plan.entryAngle;
       b.utilities = st.utils.slice();
       var created = HB.store.addBore(b);
@@ -392,6 +397,11 @@
   };
 
   /* ---------------- bore factory ---------------- */
+
+  // angle readout: percent-first (default) or degrees
+  HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
+  HB.degToPct = function (deg) { return Math.tan(deg * Math.PI / 180) * 100; };
+  HB.pctToDeg = function (p) { return Math.atan(p / 100) * 180 / Math.PI; };
 
   HB.newBore = function (seed) {
     var s = HB.store.data.settings;
@@ -707,6 +717,10 @@
           '<option value="light"' + (s.theme === 'light' ? ' selected' : '') + '>Light</option>' +
           '<option value="dark"' + (s.theme === 'dark' ? ' selected' : '') + '>Dark</option>' +
         '</select></label>' +
+        '<label class="field"><span>Angle readout</span><select class="input" id="st-angle">' +
+          '<option value="pct"' + (s.anglePct !== false ? ' selected' : '') + '>Percent (priority)</option>' +
+          '<option value="deg"' + (s.anglePct === false ? ' selected' : '') + '>Degrees</option>' +
+        '</select></label>' +
         '<label class="field"><span>Default contractor / company</span><input class="input" id="st-co" value="' + HB.esc(s.contractor) + '"></label>' +
         '<label class="field"><span>Default site</span><input class="input" id="st-site" value="' + HB.esc(s.defaultSite) + '"></label>' +
         '<hr>' +
@@ -748,6 +762,7 @@
           HB.theme.apply();
         };
         w.querySelector('#st-co').onchange = function (e) { s.contractor = e.target.value; HB.store.save(); };
+        w.querySelector('#st-angle').onchange = function (e) { s.anglePct = e.target.value === 'pct'; HB.store.save(); };
         w.querySelector('#st-site').onchange = function (e) { s.defaultSite = e.target.value; HB.store.save(); };
         w.querySelector('#st-rodlen').onchange = function (e) { s.defRodLength = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };
         w.querySelector('#st-bend').onchange = function (e) { s.defMaxRodBend = e.target.value === '' ? null : parseFloat(e.target.value); HB.store.save(); };

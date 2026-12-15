@@ -361,6 +361,22 @@ ok('manual surveyed coords + deep links on the plan tab', () => {
   if (!doc.querySelector('[data-dir]') || !doc.querySelector('[data-sat]')) throw new Error('deep-link buttons missing');
 });
 
+ok('angle readout toggle prefers percent', () => {
+  const b = HB.store.getBore(bore.id);
+  if (HB.fmt.angle(5).indexOf('%') < 0) throw new Error('default readout should be percent-first');
+  HB.renderBore(b, { tab: 'plan' });
+  const inp = w.document.querySelector('[data-plan="entryAngle"]');
+  if (!inp) throw new Error('no angle input on plan tab');
+  inp.value = HB.degToPct(5).toFixed(2);            // 5° expressed as % grade
+  inp.dispatchEvent(new w.Event('change', { bubbles: true }));
+  if (Math.abs(b.plan.entryAngle - 5) > 0.05) throw new Error('pct input not stored as degrees: ' + b.plan.entryAngle);
+  HB.store.data.settings.anglePct = false;
+  if (HB.fmt.angle(5).indexOf('%') >= 0) throw new Error('deg mode should hide percent');
+  HB.renderBore(b, { tab: 'plan' });
+  if (w.document.querySelector('[data-plan="entryAngle"]').value.indexOf('%') >= 0) throw new Error('deg mode input wrong');
+  HB.store.data.settings.anglePct = true;
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

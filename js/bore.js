@@ -175,8 +175,8 @@
             planNum('Exit depth (cover)', 'exitDepth', b, 0.1) +
           '</div>' +
           '<div class="grid2">' +
-            planNum('Entry angle \u00B0 (down +)', 'entryAngle', b, 1) +
-            planNum('Exit angle \u00B0 (down +)', 'exitAngle', b, 1) +
+            angleNum('Entry angle (down +)', 'entryAngle', b) +
+            angleNum('Exit angle (down +)', 'exitAngle', b) +
           '</div>' +
           '<div class="grid2">' +
             planNum('Product / pipe \u2300', 'pipeDiameter', b, 0.25, 'in') +
@@ -237,6 +237,7 @@
       inp.addEventListener('change', function () {
         var f = inp.dataset.plan;
         b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
+        if ((f === 'entryAngle' || f === 'exitAngle') && HB.anglePct()) b.plan[f] = +HB.pctToDeg(G.num(inp.value, 0)).toFixed(2);
         if (f === 'horizontalLength') b.plan._runManual = true;
         if (f === 'entryAngle' || f === 'exitAngle') b.plan._anglesTouched = true;
         HB.store.updateBore(b);
@@ -294,6 +295,15 @@
     var ul = unitLabel || HB.unitLabel(b.units);
     return '<label class="field"><span>' + label + ' (' + ul + ')</span>' +
       '<input class="input" type="number" step="' + step + '" data-plan="' + field + '" value="' + G.num(b.plan[field], 0) + '"></label>';
+  }
+  // angle fields follow the settings readout: percent-first by default
+  function angleNum(label, field, b) {
+    if (HB.anglePct()) {
+      var pct = HB.degToPct(G.num(b.plan[field], 0));
+      return '<label class="field"><span>' + label + ' (% grade)</span>' +
+        '<input class="input" type="number" step="0.1" data-plan="' + field + '" value="' + (+pct.toFixed(2)) + '"></label>';
+    }
+    return planNum(label + ' (\u00B0)', field, b, 0.5);
   }
   function planText(label, field, b) {
     return '<label class="field"><span>' + label + '</span>' +
@@ -358,7 +368,9 @@
     var ok = sp.feasible && sp.userOk !== false;
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
       (sp.feasible
-        ? 'Recommended entry angle <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ') over ' + sp.rods + ' rods \u2014 projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
+        ? (HB.anglePct()
+            ? 'Recommended pitch <b>' + HB.fmt.pct(sp.recGrade, 1) + '</b> (' + HB.fmt.num(sp.recAngle, 1) + '\u00B0)'
+            : 'Recommended entry angle <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') + ' over ' + sp.rods + ' rods \u2014 projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
               ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2713 lands in the exit pit.'
@@ -419,7 +431,7 @@
             var sp0 = G.startPlan(b);
             b.plan.entryAngle = +sp0.recAngle.toFixed(1);
             b.plan.exitAngle = +(-sp0.recAngle).toFixed(1);
-            bits.push('angles ' + sp0.recAngle.toFixed(1) + '\u00B0');
+            bits.push(HB.anglePct() ? 'pitch ' + HB.degToPct(sp0.recAngle).toFixed(1) + '%' : 'angles ' + sp0.recAngle.toFixed(1) + '\u00B0');
           }
         }
       }
@@ -502,8 +514,8 @@
       '<div class="grid2">' +
         '<label class="field"><span>Depth from locator (' + HB.unitLabel(b.units) + ') *</span>' +
           '<input class="input big-input" id="lf-depth" type="number" step="0.01" inputmode="decimal" value="' + (rec ? G.num(rec.depth, 0) : '') + '" placeholder="e.g. ' + planned.toFixed(2) + '"></label>' +
-        '<label class="field"><span>Inclination (\u00B0, optional)</span>' +
-          '<input class="input big-input" id="lf-angle" type="number" step="0.1" value="' + (rec && rec.angle != null ? G.num(rec.angle, 0) : estAngle.toFixed(1)) + '"></label>' +
+        '<label class="field"><span>Inclination (' + (HB.anglePct() ? '% grade' : '\u00B0') + ', optional)</span>' +
+          '<input class="input big-input" id="lf-angle" type="number" step="0.1" value="' + (rec && rec.angle != null ? (HB.anglePct() ? +HB.degToPct(G.num(rec.angle, 0)).toFixed(2) : G.num(rec.angle, 0)) : (HB.anglePct() ? +HB.degToPct(estAngle).toFixed(2) : estAngle.toFixed(1))) + '"></label>' +
       '</div>' +
       '<label class="field"><span>Note</span><input class="input" id="lf-note" value="' + HB.esc(rec ? (rec.note || '') : '') + '" placeholder="e.g. hard ground, steer left\u2026"></label>' +
       '<div class="photo-row">' +
@@ -562,6 +574,7 @@
       var depth = parseFloat(HB.$('#lf-depth').value);
       if (!isFinite(depth)) { HB.toast('Enter the depth from the locator', 'warn'); HB.$('#lf-depth').focus(); return; }
       var angle = parseFloat(HB.$('#lf-angle').value);
+      if (isFinite(angle) && HB.anglePct()) angle = HB.pctToDeg(angle);
       var note = HB.$('#lf-note').value.trim();
       var data = { n: n, depth: depth, angle: isFinite(angle) ? angle : null, note: note, photo: photoData, gps: gpsData, ts: Date.now() };
       if (editing) {
@@ -589,7 +602,7 @@
       if (!host) return;
       if (!r) { host.innerHTML = ''; return; }
       if (r.depth != null) HB.$('#lf-depth').value = r.depth;
-      if (r.angle != null) HB.$('#lf-angle').value = r.angle;
+      if (r.angle != null) HB.$('#lf-angle').value = HB.anglePct() ? +HB.degToPct(r.angle).toFixed(2) : r.angle;
       var bits = [];
       if (r.depth != null) bits.push('depth ' + HB.fmt.len(r.depth, b.units, 2));
       if (r.angle != null) bits.push('angle ' + HB.fmt.angle(r.angle));
