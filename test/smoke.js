@@ -2,20 +2,29 @@
    and tab, and fails on any thrown error.  Run: npm test */
 const fs = require('fs');
 const path = require('path');
-const { JSDOM } = require('jsdom');
+const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 let failures = 0;
 const queue = [];
 function ok(name, fn) { queue.push([name, fn]); }
 
-// (Leaflet is loaded for real below — no stub needed)
+// jsdom can't navigate to the blob: URLs the CSV/JSON download anchors use —
+// that "Not implemented: navigation" warning is noise, so filter just that.
+const vc = new VirtualConsole();
+vc.sendTo(console, { omitJSDOMErrors: true });
+vc.on('jsdomError', (e) => {
+  // harmless jsdom gaps: blob: download anchors + window.print (real PDF path)
+  if (/Not implemented: (navigation|window\.print)/.test(e.message)) return;
+  console.error(e);
+});
 
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const dom = new JSDOM(html, {
   runScripts: 'outside-only',
   pretendToBeVisual: true,
-  url: 'http://localhost:8091/'
+  url: 'http://localhost:8091/',
+  virtualConsole: vc
 });
 const w = dom.window;
 
@@ -32,7 +41,7 @@ w.Tesseract = {
 };
 Object.defineProperty(w.navigator, 'geolocation', {
   configurable: true,
-  value: { getCurrentPosition: (cb) => cb({ coords: { latitude: -33.97, lng: 151.17, accuracy: 4 } }) }
+  value: { getCurrentPosition: (cb) => cb({ coords: { latitude: -33.97, longitude: 151.17, lng: 151.17, accuracy: 4 } }) }
 });
 w.URL.createObjectURL = () => 'blob:stub';
 w.URL.revokeObjectURL = () => {};
@@ -83,6 +92,45 @@ ok('plan profile draws design + drilled curves', () => {
   if (!svg) throw new Error('no profile svg');
   if (!svg.innerHTML.includes('class="planned"')) throw new Error('no planned curve');
   if (!svg.innerHTML.includes('class="actual"')) throw new Error('no drilled path');
+});
+
+ok('preliminary rod marks drawn on the design profile', () => {
+  HB.renderBore(bore, { tab: 'plan' });
+  const svg = w.document.querySelector('#plan-profile svg');
+  const rings = svg.querySelectorAll('.rod-prelim');
+  const planned = G.progress(bore).plannedRods;
+  if (rings.length !== planned) throw new Error('prelim rings ' + rings.length + ' != planned rods ' + planned);
+  if (!svg.querySelector('.prelim-lbl')) throw new Error('no rod-number labels on the profile');
+  // first ring must carry rod 1's target depth in its tooltip
+  const first = G.computeRods(bore)[0];
+  const title = rings[0].querySelector('title');
+  if (!title || title.textContent.indexOf(HB.fmt.len(first.planned, bore.units, 2)) < 0) {
+    throw new Error('ring tooltip missing target depth');
+  }
+});
+
+ok('profile is zoomable with a reset button', () => {
+  HB.renderBore(bore, { tab: 'plan' });
+  const host = w.document.querySelector('#plan-profile');
+  const svg = host.querySelector('svg');
+  const btn = host.querySelector('.p-reset');
+  if (!btn) throw new Error('no reset button on the profile');
+  svg.getBoundingClientRect = () => ({ left: 0, top: 0, width: 760, height: 340, right: 760, bottom: 340 });
+  const vb0 = svg.getAttribute('viewBox');
+  svg.dispatchEvent(new w.WheelEvent('wheel', { clientX: 380, clientY: 170, deltaY: -120, bubbles: true, cancelable: true }));
+  const vb1 = svg.getAttribute('viewBox');
+  if (vb1 === vb0) throw new Error('wheel did not zoom the profile');
+  if (!btn.classList.contains('on')) throw new Error('reset button not marked active while zoomed');
+  btn.click();
+  if (svg.getAttribute('viewBox') !== vb0) throw new Error('reset did not restore the original view');
+  if (btn.classList.contains('on')) throw new Error('reset button still active after reset');
+});
+
+ok('PDF export keeps the app theme', () => {
+  w.document.documentElement.setAttribute('data-theme', 'dark');
+  HB.printBore(bore);
+  if (w.document.documentElement.getAttribute('data-theme') !== 'dark') throw new Error('printBore changed the app theme');
+  w.document.documentElement.setAttribute('data-theme', 'light');
 });
 
 ok('rod log computes per-rod percentages', () => {
@@ -205,10 +253,13 @@ ok('PDF report renders every section', () => {
   const root = w.document.querySelector('#report-root');
   if (!root) throw new Error('no #report-root');
   const html = root.innerHTML;
-  ['Bore plan', 'Rod log', 'Utilities', 'Reaming', 'Mud'].forEach((s) => {
+  ['Bore plan', 'Rod log', 'Utilities', 'Reaming', 'Mud', 'Site map'].forEach((s) => {
     if (html.indexOf(s) < 0) throw new Error('report missing section: ' + s);
   });
   if (!root.querySelector('#report-profile svg')) throw new Error('report has no profile');
+  const rm = root.querySelector('#report-map');
+  if (!rm) throw new Error('report has no map host');
+  if (!rm._map && !rm.classList.contains('leaflet-container')) throw new Error('report map did not build a Leaflet map: ' + rm.innerHTML.slice(0, 80));
   if (html.indexOf('inches') < 0) throw new Error('report should note inch diameters');
 });
 
@@ -218,6 +269,142 @@ ok('demo diameters are in inches + utilities have crossing', () => {
   const u = b.utilities[0];
   if (!(u.diameter > 3)) throw new Error('utility diameter should be inches');
   if (typeof u.crossing !== 'string') throw new Error('utility missing crossing');
+});
+
+ok('plan tab shows preliminary rod schedule', () => {
+  HB.renderBore(bore, { tab: 'plan' });
+  const host = w.document.querySelector('#rod-schedule');
+  if (!host) throw new Error('no #rod-schedule in plan tab');
+  const rows = host.querySelectorAll('tbody tr');
+  const expectRows = G.computeRods(bore).length;   // planned rods (incl. any logged beyond plan)
+  if (rows.length !== expectRows) throw new Error('schedule rows ' + rows.length + ' != expected ' + expectRows);
+  // first row target depth must match the design curve at 1 rod station
+  const first = G.computeRods(bore)[0];
+  const html = rows[0].textContent;
+  if (html.indexOf(HB.fmt.len(first.planned, bore.units, 2)) < 0) throw new Error('row 1 missing target depth ' + first.planned);
+  const anyOpen = G.computeRods(bore).some((r) => !r.done);
+  if (anyOpen && !host.querySelector('.row-next')) throw new Error('no next-rod highlight');
+  if (!anyOpen && host.querySelector('.row-next')) throw new Error('unexpected next-rod highlight on finished bore');
+});
+
+ok('utility GPS auto-measures station from entry', () => {
+  // pure maths: point at fraction f along entry→exit maps to f × along-hole station
+  const b = HB.store.getBore(bore.id);
+  const e = b.plan.entryGPS, x = b.plan.exitGPS;
+  if (!e || !x) throw new Error('demo bore needs entry+exit GPS');
+  const mid = { lat: (e.lat + x.lat) / 2, lng: (e.lng + x.lng) / 2 };
+  const half = G.stationFromLatLng(b, mid);
+  const total = G.alongHoleLength(b.plan);
+  if (half == null || Math.abs(half - total / 2) > total * 0.02) {
+    throw new Error('midpoint station ' + half + ' not ~half of ' + total);
+  }
+  if (G.stationFromLatLng(b, e) !== 0) throw new Error('entry should map to station 0');
+  // UI: adding a utility with GPS pins its station automatically
+  HB.renderBore(b, { tab: 'utilities' });
+  const before = b.utilities.length;
+  w.document.querySelector('#ut-name').value = 'GPS test main';
+  w.document.querySelector('#ut-depth').value = '1.2';
+  w.document.querySelector('#ut-gps').click();          // stubbed geolocation fires
+  w.document.querySelector('#ut-add').click();
+  if (b.utilities.length !== before + 1) throw new Error('utility not added');
+  const ut = b.utilities[b.utilities.length - 1];
+  const expect = G.stationFromLatLng(b, ut.gps);
+  if (Math.abs(ut.station - expect) > 0.11) throw new Error('station ' + ut.station + ' != measured ' + expect);
+});
+
+ok('theme toggle + demo geo-anchor', () => {
+  const el = w.document.documentElement;
+  if (el.getAttribute('data-theme') !== 'light') throw new Error('default theme should be light, got ' + el.getAttribute('data-theme'));
+  const btn = w.document.querySelector('#btn-theme');
+  if (!btn) throw new Error('no theme toggle button');
+  btn.click();
+  if (el.getAttribute('data-theme') !== 'dark') throw new Error('theme did not switch to dark');
+  if (HB.store.data.settings.theme !== 'dark') throw new Error('theme not persisted to settings');
+  if (btn.textContent.indexOf('\u2600') !== 0) throw new Error('toggle icon not updated for dark');
+  btn.click();
+  if (el.getAttribute('data-theme') !== 'light') throw new Error('theme did not switch back to light');
+  if (HB.store.data.settings.theme !== 'light') throw new Error('toggle-back not persisted');
+  // demo bores should sit near the (stubbed) device location, not fixed Sydney coords
+  const dev = { lat: -33.97, lng: 151.17 };
+  HB.store.bores().forEach((b) => {
+    if (!b.plan.entryGPS) throw new Error('demo bore missing entryGPS');
+    if (Math.abs(b.plan.entryGPS.lat - dev.lat) > 0.15 || Math.abs(b.plan.entryGPS.lng - dev.lng) > 0.15) {
+      throw new Error('demo not anchored near device: ' + JSON.stringify(b.plan.entryGPS));
+    }
+  });
+});
+
+ok('map re-fits when the device resizes', async () => {
+  HB.renderBore(bore, { tab: 'map' });
+  const host = w.document.querySelector('#map-host');
+  if (!host || !host._map) throw new Error('map missing');
+  w.dispatchEvent(new w.Event('resize'));
+  await new Promise((r) => setTimeout(r, 320));   // debounce is 220ms
+  if (!host._map) throw new Error('map lost after resize');
+  const z = host._map.getZoom();
+  if (typeof z !== 'number' || !isFinite(z)) throw new Error('zoom invalid after resize: ' + z);
+});
+
+ok('PWA manifest + platform icons complete', () => {
+  const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.webmanifest'), 'utf8'));
+  const has = (sizes, purpose) => man.icons.some((i) => i.sizes === sizes && (i.purpose || 'any') === purpose);
+  if (!has('192x192', 'any')) throw new Error('manifest missing 192 PNG (Android/desktop install)');
+  if (!has('512x512', 'any')) throw new Error('manifest missing 512 PNG');
+  if (!has('512x512', 'maskable')) throw new Error('no maskable icon (adaptive launchers)');
+  ['icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'].forEach((f) => {
+    const p = path.join(ROOT, f);
+    if (!fs.existsSync(p)) throw new Error('missing ' + f);
+    const buf = fs.readFileSync(p);
+    if (buf.readUInt32BE(0) !== 0x89504e47) throw new Error(f + ' is not a PNG');
+    const wpx = buf.readUInt32BE(16), hpx = buf.readUInt32BE(20);
+    if (wpx !== hpx || wpx < 180) throw new Error(f + ' bad dimensions ' + wpx + 'x' + hpx);
+  });
+  if (man.display !== 'standalone') throw new Error('manifest not standalone');
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  if (html.indexOf('apple-touch-icon') < 0) throw new Error('no apple-touch-icon link');
+  if (html.indexOf('apple-mobile-web-app-capable') < 0) throw new Error('no apple web-app meta');
+});
+
+ok('standalone single-file build boots', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'hddbore-standalone.html'), 'utf8');
+  if (html.length < 200000) throw new Error('standalone looks too small: ' + html.length);
+  const dom2 = new JSDOM(html, { runScripts: 'dangerously', pretendToBeVisual: true, url: 'http://localhost:8092/' });
+  const w2 = dom2.window;
+  return new Promise((res) => setTimeout(() => {
+    if (!w2.HB || !w2.HB.store) throw new Error('standalone did not boot HB');
+    w2.HB.store.load();
+    w2.HB.seedDemo();
+    if (w2.HB.store.bores().length < 2) throw new Error('standalone demo seed failed');
+    w2.HB.renderDashboard();
+    if (!w2.document.querySelector('.bore-card')) throw new Error('standalone dashboard empty');
+    res();
+  }, 150));
+});
+
+ok('install button + help modal in settings', () => {
+  HB.openSettings();
+  const btn = w.document.querySelector('#st-install');
+  if (!btn) throw new Error('no install button in settings');
+  if (btn.hidden) throw new Error('install button should always be available');
+  // no beforeinstallprompt in jsdom → hint shown
+  const hint = w.document.querySelector('#st-install-hint');
+  if (!hint || hint.hidden) throw new Error('install hint should show without a prompt event');
+  btn.click();   // no event + not standalone → help modal
+  if (!w.document.querySelector('#inst-refresh')) throw new Error('install help modal did not open');
+  HB.closeModal();
+});
+
+ok('delete-bore confirm closes the modal', async () => {
+  await new Promise((r) => setTimeout(r, 250));   // let any prior modal finish fading
+  HB.renderDashboard();
+  const before = HB.store.bores().length;
+  w.document.querySelector('[data-del]').click();
+  if (w.document.querySelectorAll('#modal-root').length !== 1) throw new Error('delete opened more than one modal (listener accumulation?)');
+  w.document.querySelector('[data-yes]').click();
+  await new Promise((r) => setTimeout(r, 10));          // let the ask() promise resolve
+  if (HB.store.bores().length !== before - 1) throw new Error('bore not deleted');
+  await new Promise((r) => setTimeout(r, 250));         // let the fade-out timer fire
+  if (w.document.querySelector('#modal-root')) throw new Error('modal still open after confirm');
 });
 
 (async function run() {

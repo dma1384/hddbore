@@ -288,6 +288,41 @@
     return { lat: e.lat + (x.lat - e.lat) * f, lng: e.lng + (x.lng - e.lng) * f };
   }
 
+  // Horizontal distance from the ENTRY to a plan-view point, in the bore's
+  // length units. With an exit GPS the point is projected onto the entry→exit
+  // line; without one, the great-circle distance from the entry is used.
+  function horizontalOfLatLng(bore, ll) {
+    var e = bore.plan.entryGPS;
+    if (!e || !ll) return null;
+    var x = bore.plan.exitGPS;
+    if (!x) {
+      var d = haversine(e, ll);                       // metres
+      return d * (bore.units === 'ft' ? 3.28084 : 1); // → bore units
+    }
+    // equirectangular projection onto the entry→exit line (fine at bore scale)
+    var k = Math.cos(e.lat * DEG);
+    var ex = (x.lat - e.lat), ey = (x.lng - e.lng) * k;
+    var px = (ll.lat - e.lat), py = (ll.lng - e.lng) * k;
+    var len2 = ex * ex + ey * ey;
+    if (len2 <= 0) return 0;
+    var f = Math.max(0, Math.min(1, (px * ex + py * ey) / len2));
+    return f * num(bore.plan.horizontalLength, 0);
+  }
+
+  // Inverse of stationToHorizontal: along-hole station for a horizontal run.
+  function stationFromHorizontal(plan, horiz) {
+    var L = num(plan.horizontalLength, 0);
+    if (L <= 0) return 0;
+    var t = Math.max(0, Math.min(num(horiz, 0) / L, 1));
+    return t * arcTable(plan)[SAMPLES];
+  }
+
+  // Along-hole station of a GPS point (auto-measured distance from entry).
+  function stationFromLatLng(bore, ll) {
+    var h = horizontalOfLatLng(bore, ll);
+    return h == null ? null : stationFromHorizontal(bore.plan, h);
+  }
+
   /* ---------- misc ---------- */
 
   function num(v, d) {
@@ -311,6 +346,9 @@
     rodLength: rodLength,
     stationToHorizontal: stationToHorizontal,
     stationToLatLng: stationToLatLng,
+    horizontalOfLatLng: horizontalOfLatLng,
+    stationFromHorizontal: stationFromHorizontal,
+    stationFromLatLng: stationFromLatLng,
     haversine: haversine,
     midpoint: midpoint,
     num: num,

@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "start:http": "node server.js 8080 http",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js",
+    "build:single": "node tools/make-single.js",
+    "build": "node tools/make-icons.js && node tools/make-single.js"
   },
   "devDependencies": {
     "jsdom": "^24.0.0",

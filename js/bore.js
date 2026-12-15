@@ -211,6 +211,11 @@
           '<div id="plan-summary" class="summary-strip"></div>' +
           '<div id="plan-profile" class="profile-host"></div>' +
         '</div>' +
+
+        '<div class="panel span2">' +
+          '<h3 class="panel-title">Preliminary rod schedule <span class="pill" id="sched-badge"></span></h3>' +
+          '<div id="rod-schedule"></div>' +
+        '</div>' +
       '</div>';
 
     // wire plan fields — save in place, refresh summary + profile only
@@ -229,8 +234,9 @@
         var m = G.haversine(b.plan.entryGPS, b.plan.exitGPS);
         b.plan.horizontalLength = +HB.dist(m, b.units).toFixed(1);
         HB.store.updateBore(b);
+        var n = remeasureUtilityStations(b);
         HB.renderTab(b, 'plan');
-        HB.toast('Run length set from GPS');
+        HB.toast('Run length set from GPS' + (n ? ' \u00B7 ' + n + ' utilit' + (n === 1 ? 'y re-measured' : 'ies re-measured') : ''));
       } else HB.toast('Set both entry and exit GPS first', 'warn');
     });
     HB.on(body, 'click', '[data-cleargps]', function () {
@@ -270,6 +276,52 @@
       sumItem('Exit cover', HB.fmt.len(b.plan.exitDepth, b.units, 2)) +
       sumItem('Rod length', HB.fmt.len(b.plan.rodLength, b.units, 2));
     HB.viz.profile(prof, b, { interactive: true });
+    renderRodSchedule(b, HB.$('#rod-schedule'));
+  }
+
+  // Field-aid table: for every planned rod, the target depth straight off the
+  // design curve — plus horizontal distance from the entry and % of bore.
+  // Logged rods show their actual depth so it doubles as a drill-ahead check.
+  function renderRodSchedule(b, host) {
+    if (!host) return;
+    var badge = HB.$('#sched-badge');
+    var rowsAll = G.computeRods(b);
+    if (badge) badge.textContent = rowsAll.length + ' rods';
+    if (!rowsAll.length) {
+      host.innerHTML = '<div class="empty small"><p class="muted">Set a rod length and run length above to build the schedule.</p></div>';
+      return;
+    }
+    var nextSeen = false;
+    var rows = rowsAll.map(function (r) {
+      var horiz = G.stationToHorizontal(b.plan, r.station);
+      var cls = '';
+      if (r.done) cls = ' class="row-done"';
+      else if (!nextSeen) { cls = ' class="row-next"'; nextSeen = true; }
+      return '<tr' + cls + '>' +
+        '<td><b>' + r.n + '</b></td>' +
+        '<td>' + HB.fmt.len(r.station, b.units, 1) + '</td>' +
+        '<td>' + HB.fmt.len(horiz, b.units, 1) + '</td>' +
+        '<td><b>' + HB.fmt.len(r.planned, b.units, 2) + '</b></td>' +
+        '<td>' + HB.fmt.pct(r.borePct, 0) + '</td>' +
+        '<td>' + (r.done ? '\u2713 ' + HB.fmt.len(r.depth, b.units, 2) : '\u2014') + '</td></tr>';
+    });
+    host.innerHTML = '' +
+      '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
+      '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
+        '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
+      '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+  }
+
+  // Auto-measure every GPS-pinned utility's station from the entry point.
+  function remeasureUtilityStations(b) {
+    var n = 0;
+    (b.utilities || []).forEach(function (ut) {
+      if (!ut.gps || !b.plan.entryGPS) return;
+      var s = G.stationFromLatLng(b, ut.gps);
+      if (s != null) { ut.station = +s.toFixed(1); n++; }
+    });
+    if (n) b.utilities.sort(function (x, y) { return x.station - y.station; });
+    return n;
   }
 
   function sumItem(label, value) {
@@ -601,8 +653,10 @@
       if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
       navigator.geolocation.getCurrentPosition(function (pos) {
         utGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(5) + ', ' + utGps.lng.toFixed(5);
-        HB.toast('Utility GPS set');
+        var m = G.stationFromLatLng(b, utGps);
+        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(5) + ', ' + utGps.lng.toFixed(5) +
+          (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
+        HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set');
       }, function () { HB.toast('No GPS fix', 'warn'); });
     };
     HB.$('#ut-add').onclick = function () {
@@ -610,7 +664,12 @@
       var station = parseFloat(HB.$('#ut-station').value);
       var depth = parseFloat(HB.$('#ut-depth').value);
       if (!name) { HB.toast('Give the utility a name', 'warn'); return; }
-      if (!isFinite(station) || !isFinite(depth)) { HB.toast('Enter station and depth', 'warn'); return; }
+      // GPS wins: auto-measure the station from the entry point
+      if (utGps && b.plan.entryGPS) {
+        var m = G.stationFromLatLng(b, utGps);
+        if (m != null) station = +m.toFixed(1);
+      }
+      if (!isFinite(station) || !isFinite(depth)) { HB.toast('Enter station and depth (or pin a GPS)', 'warn'); return; }
       b.utilities.push({
         id: HB.uid(), name: name, type: HB.$('#ut-type').value,
         station: station, depth: depth,
@@ -707,8 +766,10 @@
             if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
             navigator.geolocation.getCurrentPosition(function (pos) {
               euGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-              w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(5) + ', ' + euGps.lng.toFixed(5);
-              HB.toast('GPS set');
+              var m = G.stationFromLatLng(b, euGps);
+              w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(5) + ', ' + euGps.lng.toFixed(5) +
+                (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
+              HB.toast(m != null ? 'GPS set \u2014 station auto-measured' : 'GPS set');
             }, function () { HB.toast('No GPS fix', 'warn'); });
           };
           var clr = w.querySelector('#eu-gps-clear');
@@ -722,6 +783,11 @@
             ut.diameter = G.num(w.querySelector('#eu-dia').value, 0);
             ut.note = w.querySelector('#eu-note').value.trim();
             ut.gps = euGps;
+            // GPS wins: re-measure the station from the entry point
+            if (ut.gps && b.plan.entryGPS) {
+              var m = G.stationFromLatLng(b, ut.gps);
+              if (m != null) ut.station = +m.toFixed(1);
+            }
             b.utilities.sort(function (x, y) { return x.station - y.station; });
             HB.store.updateBore(b);
             HB.closeModal();
@@ -1161,6 +1227,9 @@
       '<h2 class="rp-h">Profile</h2>' +
       '<div id="report-profile" class="profile-host"></div>' +
 
+      '<h2 class="rp-h">Site map</h2>' +
+      '<div id="report-map" class="rp-map"></div>' +
+
       '<h2 class="rp-h">Rod log <span class="rp-count">' + p.rodCount + ' rods &middot; ' + HB.fmt.pct(p.pct) + ' complete</span></h2>' +
       (rows.length
         ? '<table class="rod-table rp-table"><thead><tr><th>Rod</th><th>Station</th><th>Planned</th><th>Depth</th><th>Var</th><th>Incl.</th><th>Bore&nbsp;%</th><th>Depth&nbsp;%</th><th>Note</th></tr></thead><tbody>' +
@@ -1223,17 +1292,25 @@
     var root = HB.$('#report-root');
     if (!root) { root = document.createElement('div'); root.id = 'report-root'; document.body.appendChild(root); }
     root.innerHTML = renderReport(b);
+    // NOTE: no theme swap here — the dark palette is scoped to @media screen,
+    // so the printed report is always light without touching the app's theme.
     // render off-screen at a fixed width so the profile SVG comes out crisp
     root.style.cssText = 'display:block;position:absolute;left:-10000px;top:0;width:720px;';
     var ph = root.querySelector('#report-profile');
     if (ph) HB.viz.profile(ph, b, { interactive: false, showUtilities: true });
+    var rm = root.querySelector('#report-map');
+    if (rm) { try { HB.viz.map(rm, b, { quiet: true }); } catch (e) { rm.innerHTML = '<div class="map-msg">Map unavailable.</div>'; } }
+    // extra wait when a map is present so Leaflet tiles have a chance to render before print
     setTimeout(function () {
       root.style.cssText = '';
       document.body.classList.add('printing');
       window.print();
-      var done = function () { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+      var done = function () {
+        document.body.classList.remove('printing');
+        window.removeEventListener('afterprint', done);
+      };
       window.addEventListener('afterprint', done);
-    }, 90);
+    }, rm ? 500 : 90);
   };
 
 })(window);

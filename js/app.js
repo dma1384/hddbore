@@ -107,7 +107,7 @@
   function defaults() {
     return {
       version: 1,
-      settings: { units: 'm', contractor: '', defaultSite: '', imagery: 'satellite' },
+      settings: { units: 'm', contractor: '', defaultSite: '', imagery: 'satellite', theme: null },
       bores: []
     };
   }
@@ -243,6 +243,7 @@
         (opts.footer ? '<div class="modal-foot">' + opts.footer + '</div>' : '') +
       '</div>';
     document.body.appendChild(wrap);
+    HB._modalEl = wrap;   // track the live modal so closeModal never grabs a stale duplicate
     requestAnimationFrame(function () { wrap.classList.add('show'); });
     wrap.addEventListener('click', function (e) {
       if (e.target === wrap || e.target.closest('[data-close]')) HB.closeModal();
@@ -256,8 +257,9 @@
   };
 
   HB.closeModal = function () {
-    var m = HB.$('#modal-root');
+    var m = HB._modalEl;
     if (m) {
+      HB._modalEl = null;
       m.classList.remove('show');
       var f = HB._modalOnClose; HB._modalOnClose = null;
       if (f) { try { f(); } catch (e) {} }
@@ -393,30 +395,35 @@
       HB.renderDashboard();
       var nq = HB.$('#dash-q'); nq.focus(); nq.setSelectionRange(pos, pos);
     });
-    HB.on(view, 'click', '[data-f]', function (e, t) { HB._dashFilter = t.dataset.f; HB.renderDashboard(); });
-    HB.on(view, 'click', '[data-open]', function (e, t) {
-      if (e.target.closest('[data-dup],[data-del]')) return;
-      HB.go('#/bore/' + t.dataset.open);
-    });
-    HB.on(view, 'keydown', '.bore-card', function (e, t) {
-      if (e.key === 'Enter') HB.go('#/bore/' + t.dataset.open);
-    });
-    HB.on(view, 'click', '[data-dup]', function (e, t) {
-      var src = HB.store.getBore(t.dataset.dup);
-      var copy = HB.newBore(JSON.parse(JSON.stringify(src)));
-      copy.id = HB.uid(); copy.name = src.name + ' (copy)';
-      copy.rods = []; copy.mud = []; copy.created = Date.now(); copy.updated = Date.now();
-      copy.status = 'planned';
-      HB.store.addBore(copy); HB.toast('Duplicated'); HB.renderDashboard();
-    });
-    HB.on(view, 'click', '[data-del]', function (e, t) {
-      var b = HB.store.getBore(t.dataset.del);
-      HB.ask('Delete bore', 'Delete "' + b.name + '"? This cannot be undone.').then(function (yes) {
-        if (yes) { HB.store.removeBore(b.id); HB.toast('Deleted'); HB.renderDashboard(); }
+    // delegated listeners bind to #view, which persists across renders —
+    // wire them ONCE or they accumulate (each extra copy re-fires the click)
+    if (!view._hbWired) {
+      view._hbWired = true;
+      HB.on(view, 'click', '[data-f]', function (e, t) { HB._dashFilter = t.dataset.f; HB.renderDashboard(); });
+      HB.on(view, 'click', '[data-open]', function (e, t) {
+        if (e.target.closest('[data-dup],[data-del]')) return;
+        HB.go('#/bore/' + t.dataset.open);
       });
-    });
-    HB.on(view, 'click', '[data-new]', function () { createBoreFlow(); });
-    HB.on(view, 'click', '[data-demo]', function () { seedDemo(); });
+      HB.on(view, 'keydown', '.bore-card', function (e, t) {
+        if (e.key === 'Enter') HB.go('#/bore/' + t.dataset.open);
+      });
+      HB.on(view, 'click', '[data-dup]', function (e, t) {
+        var src = HB.store.getBore(t.dataset.dup);
+        var copy = HB.newBore(JSON.parse(JSON.stringify(src)));
+        copy.id = HB.uid(); copy.name = src.name + ' (copy)';
+        copy.rods = []; copy.mud = []; copy.created = Date.now(); copy.updated = Date.now();
+        copy.status = 'planned';
+        HB.store.addBore(copy); HB.toast('Duplicated'); HB.renderDashboard();
+      });
+      HB.on(view, 'click', '[data-del]', function (e, t) {
+        var b = HB.store.getBore(t.dataset.del);
+        HB.ask('Delete bore', 'Delete "' + b.name + '"? This cannot be undone.').then(function (yes) {
+          if (yes) { HB.store.removeBore(b.id); HB.toast('Deleted'); HB.renderDashboard(); }
+        });
+      });
+      HB.on(view, 'click', '[data-new]', function () { createBoreFlow(); });
+      HB.on(view, 'click', '[data-demo]', function () { seedDemo(); });
+    }
 
     document.title = 'HDD Bore — dashboard';
   };
@@ -473,6 +480,11 @@
           '<option value="m"' + (s.units === 'm' ? ' selected' : '') + '>Metres (m)</option>' +
           '<option value="ft"' + (s.units === 'ft' ? ' selected' : '') + '>Feet (ft)</option>' +
         '</select></label>' +
+        '<label class="field"><span>Theme</span><select class="input" id="st-theme">' +
+          '<option value="auto"' + (!s.theme || s.theme === 'auto' ? ' selected' : '') + '>Auto (match device)</option>' +
+          '<option value="light"' + (s.theme === 'light' ? ' selected' : '') + '>Light</option>' +
+          '<option value="dark"' + (s.theme === 'dark' ? ' selected' : '') + '>Dark</option>' +
+        '</select></label>' +
         '<label class="field"><span>Default contractor / company</span><input class="input" id="st-co" value="' + HB.esc(s.contractor) + '"></label>' +
         '<label class="field"><span>Default site</span><input class="input" id="st-site" value="' + HB.esc(s.defaultSite) + '"></label>' +
         '<label class="field"><span>Default map imagery</span><select class="input" id="st-img">' +
@@ -485,15 +497,58 @@
           '<button class="btn ghost" id="st-export">\u2B07 Export backup (JSON)</button>' +
           '<label class="btn ghost">\u2B06 Import backup<input type="file" id="st-import" accept="application/json" hidden></label>' +
           '<button class="btn ghost danger-text" id="st-wipe">Reset all data</button>' +
-        '</div>',
+        '</div>' +
+        '<div class="row-btns" style="margin-top:10px">' +
+          '<button class="btn ghost" id="st-install">\u2B73 Install app</button>' +
+          '<a class="btn ghost" href="hddbore-standalone.html" download>\u2B73 App file (1 HTML)</a>' +
+        '</div>' +
+        '<p class="hint" id="st-install-hint"' + (HB._installEvt ? ' hidden' : '') + '>Install from your browser: on iPhone/iPad tap <b>Share \u2192 Add to Home Screen</b>; on Android/desktop look for the install icon in the address bar or the browser menu.</p>' +
+        '<p class="hint" id="st-diag" style="margin-top:8px;opacity:.75"></p>' +
+        '<p class="hint" style="margin-top:6px">URL bar says <b>not secure</b>? ' +
+          '<a href="trust.mobileconfig" target="_blank" rel="noopener">iPhone: install the CA profile</a> ' +
+          '(then Settings \u2192 General \u2192 About \u2192 Certificate Trust Settings \u2192 on) \u00B7 ' +
+          '<a href="ca.crt" target="_blank" rel="noopener">Android / desktop: ca.crt</a> ' +
+          '(download fresh, install as a <b>CA certificate</b>, then force-stop the browser). ' +
+          'In the phone\u2019s cert list the entry must be named <b>\u201CHDD Bore Local CA\u201D</b> \u2014 ' +
+          'delete any older \u201CHDD Bore\u201D entry left from a previous download.</p>',
       footer: '<button class="btn primary" data-close>Done</button>',
       onOpen: function (w) {
         w.querySelector('#st-units').onchange = function (e) { s.units = e.target.value; HB.store.save(); };
+        w.querySelector('#st-theme').onchange = function (e) {
+          s.theme = e.target.value === 'auto' ? null : e.target.value;
+          HB.store.save();
+          HB.theme.apply();
+        };
         w.querySelector('#st-co').onchange = function (e) { s.contractor = e.target.value; HB.store.save(); };
         w.querySelector('#st-site').onchange = function (e) { s.defaultSite = e.target.value; HB.store.save(); };
         w.querySelector('#st-img').onchange = function (e) { s.imagery = e.target.value; HB.store.save(); };
         w.querySelector('#st-export').onclick = exportJSON;
         w.querySelector('#st-import').onchange = importJSON;
+        var inst = w.querySelector('#st-install');
+        if (inst) inst.onclick = function () { HB.promptInstall(); };
+        syncInstallBtn();
+        // device-side install diagnostics — tells us why a browser won't offer install
+        var diag = w.querySelector('#st-diag');
+        function setDiag(swState) {
+          if (!diag) return;
+          diag.textContent = [
+            'secure: ' + (window.isSecureContext ? 'yes' : 'NO'),
+            'standalone: ' + (HB.installState() === 'installed' ? 'yes' : 'no'),
+            'service worker: ' + swState,
+            'install prompt: ' + (HB._installEvt ? 'fired' : 'not fired')
+          ].join('  \u00B7  ');
+        }
+        setDiag(navigator.serviceWorker ? '\u2026' : 'unsupported');
+        if (window.fetch) {
+          fetch('manifest.webmanifest').then(function (r) { return r.json(); }).then(function (m) {
+            if (diag) diag.textContent += '  \u00B7  manifest icons: ' + (m.icons || []).length;
+          }).catch(function () {});
+        }
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+          navigator.serviceWorker.getRegistration().then(function (reg) {
+            setDiag(reg && reg.active ? 'active' : (reg ? 'registered' : 'none'));
+          }).catch(function () { setDiag('error'); });
+        }
         w.querySelector('#st-wipe').onclick = function () {
           HB.ask('Reset everything', 'Delete all bores and settings?').then(function (y) {
             if (y) { HB.store.data = defaults(); HB.store.save(); HB.closeModal(); HB.rerender(); }
@@ -609,88 +664,218 @@
 
   /* ---------------- demo seed ---------------- */
 
+  var DEMO_ORIGIN = { lat: -33.9798, lng: 151.1745 };   // Sydney fallback anchor
+  var DEMO_B1_EXIT = { lat: -33.9721, lng: 151.1852 };
+  var DEMO_B2_ENTRY = { lat: -33.8836, lng: 151.1982 };
+  var DEMO_B2_EXIT = { lat: -33.879, lng: 151.2065 };
+
   function seedDemo() {
-    var b1 = HB.newBore({
-      name: 'Georges River crossing',
-      site: 'Sans Souci Creek',
-      customer: 'Sydney Water',
-      date: new Date(Date.now() - 86400000 * 3).toISOString().slice(0, 10),
-      rig: 'Vermeer 5520',
-      operator: 'J. Nguyen',
-      status: 'drilling',
-      plan: {
-        rodLength: 3, horizontalLength: 140, entryDepth: 2.5, exitDepth: 9,
-        entryAngle: 8, exitAngle: -8, pipeDiameter: 12, reamerDiameter: 24, maxRodBend: 5,
-        product: 'DN315 PE100',
-        entryGPS: { lat: -33.9798, lng: 151.1745 },
-        exitGPS: { lat: -33.9721, lng: 151.1852 }
-      },
-      utilities: [
-        { id: HB.uid(), name: '150 sewer main', type: 'sewer', station: 55, depth: 5.5, diameter: 6, crossing: 'under', cover: 1.2, note: 'Live' },
-        { id: HB.uid(), name: 'DN90 gas', type: 'gas', station: 88, depth: 7.2, diameter: 3.5, crossing: 'under', cover: 1.0 },
-        { id: HB.uid(), name: '11kV HA cable', type: 'power', station: 30, depth: 3.0, diameter: 4, crossing: 'under', cover: 1.5 }
-      ],
-      notes: 'Steer through limestone near rod 30. Mud losses after rod 25 — added Xanthum.'
-    });
-    // log a realistic partial drive
-    [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 26, 30].forEach(function (n, i) {
-      var d = G.plannedDepthAtStation(b1.plan, n * 3) + (Math.sin(i) * 0.25);
-      b1.rods.push({ n: n, depth: +d.toFixed(2), note: i === 4 ? 'Slight drift east' : '', ts: Date.now() - (30 - i) * 600000 });
-    });
-    b1.reaming = [
-      { id: HB.uid(), diameter: 6, type: 'pilot', rod: 6, date: b1.date, note: 'Pilot hole \u2014 steer through limestone' },
-      { id: HB.uid(), diameter: 12, type: 'preream', rod: 18, date: b1.date, note: 'First pre-ream' },
-      { id: HB.uid(), diameter: 24, type: 'final', rod: null, date: '', note: 'Final ream \u2014 pending pull-back' }
-    ];
-    b1.mud = [
-      { id: HB.uid(), rod: 5, fluid: 'bentonite', sg: 1.08, viscosity: 45, volume: 2, additives: '', note: 'Initial mud circulations', ts: Date.now() - 8 * 3600000 },
-      { id: HB.uid(), rod: 18, fluid: 'mix', sg: 1.10, viscosity: 50, volume: 1.5, additives: 'xanthan', note: 'Thickened for hole stability', ts: Date.now() - 5 * 3600000 },
-      { id: HB.uid(), rod: 25, fluid: 'polymer', sg: 1.09, viscosity: 55, volume: 3, additives: 'xanthan, caustic', note: 'Losses to formation \u2014 added xanthum', ts: Date.now() - 2 * 3600000 }
-    ];
-    b1.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b1, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
+    // Demo bores are modelled around a Sydney anchor. If the device gives a
+    // quick GPS fix we translate both bores there so the demo sits where you
+    // actually are; otherwise we fall back to the Sydney positions.
+    var done = false;
+    function place(origin) {
+      if (done) return;
+      done = true;
+      var dLat = origin.lat - DEMO_ORIGIN.lat, dLng = origin.lng - DEMO_ORIGIN.lng;
+      function pt(g) { return { lat: +(g.lat + dLat).toFixed(6), lng: +(g.lng + dLng).toFixed(6) }; }
+      var anchored = origin !== DEMO_ORIGIN;
 
-    var b2 = HB.newBore({
-      name: 'Princes Hwy casing',
-      site: 'Ultimo',
-      customer: 'Transport NSW',
-      date: new Date(Date.now() - 86400000 * 12).toISOString().slice(0, 10),
-      rig: 'Terratec 120x220',
-      operator: 'M. Doyle',
-      status: 'complete',
-      plan: {
-        rodLength: 3, horizontalLength: 95, entryDepth: 3, exitDepth: 7.5,
-        entryAngle: 5, exitAngle: -5, pipeDiameter: 21, reamerDiameter: 30, maxRodBend: 4,
-        product: 'DN525 steel casing',
-        entryGPS: { lat: -33.8836, lng: 151.1982 },
-        exitGPS: { lat: -33.879, lng: 151.2065 }
-      },
-      utilities: [
-        { id: HB.uid(), name: 'Stormwater', type: 'storm', station: 40, depth: 4.0, diameter: 15, crossing: 'under', cover: 1.5 },
-        { id: HB.uid(), name: 'Telstra duct', type: 'telecom', station: 62, depth: 6.0, diameter: 4.3, crossing: 'under', cover: 1.0 }
-      ],
-      notes: 'Cased the full highway. Reamed in 3 passes.'
-    });
-    for (var n = 1; n <= 32; n++) {
-      b2.rods.push({ n: n, depth: +(G.plannedDepthAtStation(b2.plan, n * 3) + Math.cos(n) * 0.12).toFixed(2), ts: Date.now() - (32 - n) * 900000 });
+      var b1 = HB.newBore({
+        name: 'Georges River crossing',
+        site: 'Sans Souci Creek',
+        customer: 'Sydney Water',
+        date: new Date(Date.now() - 86400000 * 3).toISOString().slice(0, 10),
+        rig: 'Vermeer 5520',
+        operator: 'J. Nguyen',
+        status: 'drilling',
+        plan: {
+          rodLength: 3, horizontalLength: 140, entryDepth: 2.5, exitDepth: 9,
+          entryAngle: 8, exitAngle: -8, pipeDiameter: 12, reamerDiameter: 24, maxRodBend: 5,
+          product: 'DN315 PE100',
+          entryGPS: pt(DEMO_ORIGIN),
+          exitGPS: pt(DEMO_B1_EXIT)
+        },
+        utilities: [
+          { id: HB.uid(), name: '150 sewer main', type: 'sewer', station: 55, depth: 5.5, diameter: 6, crossing: 'under', cover: 1.2, note: 'Live' },
+          { id: HB.uid(), name: 'DN90 gas', type: 'gas', station: 88, depth: 7.2, diameter: 3.5, crossing: 'under', cover: 1.0 },
+          { id: HB.uid(), name: '11kV HA cable', type: 'power', station: 30, depth: 3.0, diameter: 4, crossing: 'under', cover: 1.5 }
+        ],
+        notes: 'Steer through limestone near rod 30. Mud losses after rod 25 — added Xanthum.'
+      });
+      // log a realistic partial drive
+      [1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 18, 22, 26, 30].forEach(function (n, i) {
+        var d = G.plannedDepthAtStation(b1.plan, n * 3) + (Math.sin(i) * 0.25);
+        b1.rods.push({ n: n, depth: +d.toFixed(2), note: i === 4 ? 'Slight drift east' : '', ts: Date.now() - (30 - i) * 600000 });
+      });
+      b1.reaming = [
+        { id: HB.uid(), diameter: 6, type: 'pilot', rod: 6, date: b1.date, note: 'Pilot hole \u2014 steer through limestone' },
+        { id: HB.uid(), diameter: 12, type: 'preream', rod: 18, date: b1.date, note: 'First pre-ream' },
+        { id: HB.uid(), diameter: 24, type: 'final', rod: null, date: '', note: 'Final ream \u2014 pending pull-back' }
+      ];
+      b1.mud = [
+        { id: HB.uid(), rod: 5, fluid: 'bentonite', sg: 1.08, viscosity: 45, volume: 2, additives: '', note: 'Initial mud circulations', ts: Date.now() - 8 * 3600000 },
+        { id: HB.uid(), rod: 18, fluid: 'mix', sg: 1.10, viscosity: 50, volume: 1.5, additives: 'xanthan', note: 'Thickened for hole stability', ts: Date.now() - 5 * 3600000 },
+        { id: HB.uid(), rod: 25, fluid: 'polymer', sg: 1.09, viscosity: 55, volume: 3, additives: 'xanthan, caustic', note: 'Losses to formation \u2014 added xanthum', ts: Date.now() - 2 * 3600000 }
+      ];
+      b1.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b1, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
+
+      var b2 = HB.newBore({
+        name: 'Princes Hwy casing',
+        site: 'Ultimo',
+        customer: 'Transport NSW',
+        date: new Date(Date.now() - 86400000 * 12).toISOString().slice(0, 10),
+        rig: 'Terratec 120x220',
+        operator: 'M. Doyle',
+        status: 'complete',
+        plan: {
+          rodLength: 3, horizontalLength: 95, entryDepth: 3, exitDepth: 7.5,
+          entryAngle: 5, exitAngle: -5, pipeDiameter: 21, reamerDiameter: 30, maxRodBend: 4,
+          product: 'DN525 steel casing',
+          entryGPS: pt(DEMO_B2_ENTRY),
+          exitGPS: pt(DEMO_B2_EXIT)
+        },
+        utilities: [
+          { id: HB.uid(), name: 'Stormwater', type: 'storm', station: 40, depth: 4.0, diameter: 15, crossing: 'under', cover: 1.5 },
+          { id: HB.uid(), name: 'Telstra duct', type: 'telecom', station: 62, depth: 6.0, diameter: 4.3, crossing: 'under', cover: 1.0 }
+        ],
+        notes: 'Cased the full highway. Reamed in 3 passes.'
+      });
+      for (var n = 1; n <= 32; n++) {
+        b2.rods.push({ n: n, depth: +(G.plannedDepthAtStation(b2.plan, n * 3) + Math.cos(n) * 0.12).toFixed(2), ts: Date.now() - (32 - n) * 900000 });
+      }
+      b2.reaming = [
+        { id: HB.uid(), diameter: 8, type: 'pilot', rod: 10, date: b2.date, note: '' },
+        { id: HB.uid(), diameter: 16, type: 'preream', rod: 22, date: b2.date, note: '' },
+        { id: HB.uid(), diameter: 30, type: 'final', rod: 32, date: b2.date, note: 'Final ream complete' }
+      ];
+      b2.mud = [
+        { id: HB.uid(), rod: 8, fluid: 'bentonite', sg: 1.06, viscosity: 40, volume: 4, additives: '', note: '', ts: Date.now() - 20 * 3600000 },
+        { id: HB.uid(), rod: 20, fluid: 'bentonite', sg: 1.08, viscosity: 45, volume: 5, additives: '', note: 'Good returns', ts: Date.now() - 12 * 3600000 },
+        { id: HB.uid(), rod: 32, fluid: 'mix', sg: 1.10, viscosity: 50, volume: 4.5, additives: 'polymer', note: 'Pull-back lubricity', ts: Date.now() - 6 * 3600000 }
+      ];
+      b2.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b2, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
+
+      HB.store.addBore(b1);
+      HB.store.addBore(b2);
+      HB.toast(anchored ? 'Demo data loaded \u2014 placed near your location' : 'Demo data loaded');
+      HB.rerender();
     }
-    b2.reaming = [
-      { id: HB.uid(), diameter: 8, type: 'pilot', rod: 10, date: b2.date, note: '' },
-      { id: HB.uid(), diameter: 16, type: 'preream', rod: 22, date: b2.date, note: '' },
-      { id: HB.uid(), diameter: 30, type: 'final', rod: 32, date: b2.date, note: 'Final ream complete' }
-    ];
-    b2.mud = [
-      { id: HB.uid(), rod: 8, fluid: 'bentonite', sg: 1.06, viscosity: 40, volume: 4, additives: '', note: '', ts: Date.now() - 20 * 3600000 },
-      { id: HB.uid(), rod: 20, fluid: 'bentonite', sg: 1.08, viscosity: 45, volume: 5, additives: '', note: 'Good returns', ts: Date.now() - 12 * 3600000 },
-      { id: HB.uid(), rod: 32, fluid: 'mix', sg: 1.10, viscosity: 50, volume: 4.5, additives: 'polymer', note: 'Pull-back lubricity', ts: Date.now() - 6 * 3600000 }
-    ];
-    b2.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b2, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
 
-    HB.store.addBore(b1);
-    HB.store.addBore(b2);
-    HB.toast('Demo data loaded');
-    HB.rerender();
+    if (navigator.geolocation && navigator.geolocation.getCurrentPosition) {
+      navigator.geolocation.getCurrentPosition(
+        function (pos) { place({ lat: pos.coords.latitude, lng: pos.coords.longitude }); },
+        function () { place(DEMO_ORIGIN); },
+        { enableHighAccuracy: false, timeout: 4000, maximumAge: 600000 }
+      );
+      setTimeout(function () { place(DEMO_ORIGIN); }, 4500);   // in case geolocation never calls back
+    } else {
+      place(DEMO_ORIGIN);
+    }
   }
   HB.seedDemo = seedDemo;
+
+  /* ---------------- theme (light / dark / auto) ---------------- */
+
+  HB.theme = {
+    // 'light' | 'dark' — falls back to the OS preference when settings.theme is null/'auto'
+    resolved: function () {
+      var t = (HB.store.data.settings || {}).theme;
+      if (t === 'dark' || t === 'light') return t;
+      var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+      return (mq && mq.matches) ? 'dark' : 'light';
+    },
+    apply: function () {
+      var t = HB.theme.resolved();
+      document.documentElement.setAttribute('data-theme', t);
+      var btn = HB.$('#btn-theme');
+      if (btn) {
+        btn.textContent = t === 'dark' ? '\u2600\uFE0E' : '\u263E';   // ☀ / ☾
+        btn.title = t === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+        btn.setAttribute('aria-label', btn.title);
+      }
+      var meta = HB.$('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', t === 'dark' ? '#0a1420' : '#0f2a43');
+    },
+    toggle: function () {
+      var s = HB.store.data.settings;
+      s.theme = HB.theme.resolved() === 'dark' ? 'light' : 'dark';
+      HB.store.save();
+      HB.theme.apply();
+      HB.toast(HB.theme.resolved() === 'dark' ? 'Dark mode on' : 'Light mode on');
+    }
+  };
+
+  /* ---------------- PWA install ---------------- */
+
+  // Chrome/Edge/Android fire beforeinstallprompt once the app is installable;
+  // iOS + Safari have no event — they use Share → Add to Home Screen instead.
+  // Some Chromium builds stay quiet until engaged / a second visit, so the
+  // Settings button works in three states: prompt → installed → help modal.
+  HB._installEvt = null;
+
+  HB.installState = function () {
+    if (HB._installEvt) return 'prompt';
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      navigator.standalone === true;
+    return standalone ? 'installed' : 'manual';
+  };
+
+  HB.showInstallHelp = function () {
+    var ios = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+      (navigator.maxTouchPoints > 1 && /macintosh/i.test(navigator.platform || ''));
+    var steps;
+    if (ios) {
+      steps = '<b>Safari:</b> tap the <b>Share</b> button (square with an up arrow) → <b>Add to Home Screen</b> → <b>Add</b>.<br>' +
+              '<b>Chrome:</b> tap the menu <b>\u22EE</b> → <b>Add to Home Screen</b>.<br>' +
+              'Then launch <b>HDD Bore</b> from your home screen — standalone and offline.';
+    } else {
+      steps = '1. Open the browser menu (<b>\u22EE</b>) or look in the address bar.<br>' +
+              '2. Choose <b>Install app</b> — or <b>Add to Home screen</b> if that\u2019s all you see.<br>' +
+              '3. Confirm — HDD Bore gets its own window, icon and offline mode.';
+    }
+    HB.modal({
+      title: 'Install HDD Bore',
+      body: '<p class="rp-notes" style="margin-bottom:10px">' + steps + '</p>' +
+        '<p class="hint">No install option showing? The browser may be holding an old copy of the app — the button below forces a refresh and re-checks installability.</p>',
+      footer: '<button class="btn ghost" data-close>Close</button>' +
+              '<button class="btn primary" id="inst-refresh">Refresh &amp; re-check</button>',
+      onOpen: function (w) {
+        w.querySelector('#inst-refresh').onclick = function () {
+          HB.closeModal();
+          HB.toast('Refreshing\u2026');
+          var p = (navigator.serviceWorker && navigator.serviceWorker.getRegistration)
+            ? navigator.serviceWorker.getRegistration() : Promise.resolve(null);
+          p.then(function (reg) { return reg ? reg.update() : null; })
+            .then(function () { setTimeout(function () { location.reload(); }, 350); });
+        };
+      }
+    });
+  };
+
+  HB.promptInstall = function () {
+    if (HB._installEvt) {
+      var e = HB._installEvt;
+      e.prompt();
+      if (e.userChoice && e.userChoice.then) {
+        e.userChoice.then(function () { HB._installEvt = null; syncInstallBtn(); });
+      }
+      return true;
+    }
+    if (HB.installState() === 'installed') {
+      HB.toast('Already installed \u2014 open it from your home screen or app list');
+      return true;
+    }
+    HB.showInstallHelp();
+    return true;
+  };
+
+  function syncInstallBtn() {
+    var b = HB.$('#st-install'), h = HB.$('#st-install-hint');
+    if (b) b.hidden = false;                       // always available
+    if (h) h.hidden = !!HB._installEvt;            // hint only while no native prompt
+  }
+  HB.syncInstallBtn = syncInstallBtn;
 
   /* ---------------- header wiring + init ---------------- */
 
@@ -699,10 +884,38 @@
 
     HB.$('#btn-new').addEventListener('click', createBoreFlow);
     HB.$('#btn-settings').addEventListener('click', HB.openSettings);
+    HB.$('#btn-theme').addEventListener('click', HB.theme.toggle);
+    HB.theme.apply();
+    // PWA install prompt (Chromium/Android); iOS shows Add-to-Home-Screen instead
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      HB._installEvt = e;
+      syncInstallBtn();
+    });
+    window.addEventListener('appinstalled', function () {
+      HB._installEvt = null;
+      HB.toast('HDD Bore installed');
+      syncInstallBtn();
+    });
+    // follow the OS when the user hasn't picked a theme explicitly
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onSysTheme = function () { if (!HB.store.data.settings.theme) HB.theme.apply(); };
+      if (mq.addEventListener) mq.addEventListener('change', onSysTheme);
+      else if (mq.addListener) mq.addListener(onSysTheme);
+    }
 
     window.addEventListener('hashchange', HB.route);
     window.addEventListener('error', function (e) {
       HB.toast('Error: ' + (e.message || 'see console'), 'warn', 4000);
+    });
+    // offline-first reassurance: the shell + data live on-device; only live
+    // map tiles / OCR need the network
+    window.addEventListener('offline', function () {
+      HB.toast('Offline \u2014 running from your cached copy', 'warn', 3500);
+    });
+    window.addEventListener('online', function () {
+      HB.toast('Back online');
     });
     HB.route();
 
@@ -717,6 +930,11 @@
             if (nw.state === 'activated' && navigator.serviceWorker.controller) location.reload();
           });
         });
+      }).catch(function () {});
+      // nudge any existing registration to refresh (manifest/icon updates land
+      // even when this page was opened before they shipped)
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (reg) reg.update();
       }).catch(function () {});
     }
   }

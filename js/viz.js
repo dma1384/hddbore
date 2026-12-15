@@ -54,8 +54,24 @@
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * total; };
 
+    // ---- zoomable profile ----
+    // view state persists on the host across re-renders (resize, rod highlight)
+    var pv = (host._pv && isFinite(host._pv.s)) ? host._pv : { s: 1, fx: 0.5, fy: 0.5 };
+    host._pv = pv;
+    function clampView() {
+      var hw = 0.5 / pv.s, hh = 0.5 / pv.s;      // half-view size as a fraction of W/H
+      pv.fx = Math.min(1 - hw, Math.max(hw, pv.fx));
+      pv.fy = Math.min(1 - hh, Math.max(hh, pv.fy));
+    }
+    clampView();
+    function vb() {
+      var w = W / pv.s, h = H / pv.s;
+      return { x: pv.fx * W - w / 2, y: pv.fy * H - h / 2, w: w, h: h };
+    }
+    var v0 = vb();
+
     var svg = [];
-    svg.push('<svg class="profile-svg" viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img">');
+    svg.push('<svg class="profile-svg" viewBox="' + v0.x.toFixed(1) + ' ' + v0.y.toFixed(1) + ' ' + v0.w.toFixed(1) + ' ' + v0.h.toFixed(1) + '" width="' + W + '" height="' + H + '" role="img">');
 
     // defs: ground hatch
     svg.push('<defs><pattern id="hatch' + bore.id + '" width="7" height="7" patternTransform="rotate(45)" patternUnits="userSpaceOnUse">' +
@@ -80,8 +96,9 @@
       svg.push('<text x="' + x + '" y="' + (padT + plotH + 16) + '" class="ax" text-anchor="middle">' + G.num(s, sStep < 1 ? 1 : 0) + '</text>');
     }
 
-    // axes titles
-    svg.push('<text x="' + (padL - 34) + '" y="' + (padT - 16) + '" class="axl">depth ' + HB.unitLabel(u) + '</text>');
+    // axes titles — depth label is rotated up the left margin so it can never
+    // collide with the "ground surface" caption
+    svg.push('<text class="axl" text-anchor="middle" transform="rotate(-90 13 ' + (padT + plotH / 2) + ')" x="13" y="' + (padT + plotH / 2) + '">depth ' + HB.unitLabel(u) + '</text>');
     svg.push('<text x="' + (padL + plotW) + '" y="' + (padT + plotH + 30) + '" class="axl" text-anchor="end">station ' + HB.unitLabel(u) + ' \u2192</text>');
     svg.push('<text x="' + (padL + 4) + '" y="' + (padT - 16) + '" class="ground-lbl">ground surface</text>');
 
@@ -92,6 +109,26 @@
     var prof = G.plannedProfile(plan, 140);
     var plannedPts = prof.map(function (p) { return X(p.station).toFixed(1) + ',' + Y(p.depth).toFixed(1); }).join(' ');
     svg.push('<polyline points="' + plannedPts + '" class="planned"/>');
+
+    // ---- preliminary rod marks on the design curve ----
+    // hollow rings at every planned rod's target depth — the same schedule as
+    // the Plan tab, so the profile can be followed rod-by-rod in the field.
+    var rlPre = G.rodLength(bore);
+    var nPre = rlPre >= 0.01 ? Math.min(Math.ceil((total || 0) / rlPre), 400) : 0;
+    if (nPre > 0 && opts.showPrelimRods !== false) {
+      var lblEvery = Math.max(1, Math.ceil(nPre / Math.max(1, Math.floor(plotW / 46))));
+      for (var pn = 1; pn <= nPre; pn++) {
+        var pst = pn * rlPre;
+        var pdep = G.plannedDepthAtStation(plan, pst);   // clamps to the exit for the final partial rod
+        var ppx = X(pst).toFixed(1), ppy = Y(pdep).toFixed(1);
+        svg.push('<circle cx="' + ppx + '" cy="' + ppy + '" r="2.7" class="rod-prelim" data-rod="' + pn + '">' +
+          '<title>Rod ' + pn + ' (preliminary) \u00B7 station ' + HB.fmt.len(pst, u, 1) +
+          ' \u00B7 target depth ' + HB.fmt.len(pdep, u, 2) + '</title></circle>');
+        if (pn === 1 || pn % lblEvery === 0) {
+          svg.push('<text x="' + ppx + '" y="' + (Y(pdep) - 6).toFixed(1) + '" class="prelim-lbl" text-anchor="middle">' + pn + '</text>');
+        }
+      }
+    }
 
     // ---- utilities ----
     if ((bore.utilities || []).length && (opts.showUtilities !== false)) {
@@ -140,28 +177,111 @@
     // legend
     var legend = '<div class="p-legend">' +
       '<span><i class="lg-line planned-l"></i>design</span>' +
+      (opts.compact ? '' : '<span><i class="lg-ring"></i>prelim. rod</span>') +
       '<span><i class="lg-line actual-l"></i>drilled</span>' +
       (opts.compact ? '' : '<span><i class="lg-dot"></i>rod</span>') +
       '</div>';
 
-    host.innerHTML = svg.join('') + legend + '<div class="p-readout"></div>';
+    host.innerHTML = svg.join('') + legend + '<div class="p-readout"></div>' +
+      (opts.compact ? '' : '<button class="p-reset" type="button" title="Reset zoom" aria-label="Reset zoom">\u21BA</button>');
 
     // ---- interaction ----
     var svgEl = host.querySelector('svg');
     var guide = host.querySelector('.p-guide');
     var readout = host.querySelector('.p-readout');
+    var resetBtn = host.querySelector('.p-reset');
     var rl = G.rodLength(bore);
 
     function toVb(e) {
       var rect = svgEl.getBoundingClientRect();
+      var v = vb();
       return {
-        x: (e.clientX - rect.left) * (W / rect.width),
-        y: (e.clientY - rect.top) * (H / rect.height),
+        x: v.x + (e.clientX - rect.left) * (v.w / rect.width),
+        y: v.y + (e.clientY - rect.top) * (v.h / rect.height),
         rect: rect
       };
     }
 
+    function applyView() {
+      var v = vb();
+      svgEl.setAttribute('viewBox', v.x.toFixed(1) + ' ' + v.y.toFixed(1) + ' ' + v.w.toFixed(1) + ' ' + v.h.toFixed(1));
+      if (resetBtn) resetBtn.classList.toggle('on', pv.s > 1.01);
+    }
+    // zoom keeping the svg point under (clientX, clientY) fixed
+    function zoomAt(clientX, clientY, factor) {
+      var rect = svgEl.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      var v = vb();
+      var sx = (clientX - rect.left) / rect.width;
+      var sy = (clientY - rect.top) / rect.height;
+      var px = v.x + sx * v.w, py = v.y + sy * v.h;
+      var s2 = Math.min(10, Math.max(1, pv.s * factor));
+      var w2 = W / s2, h2 = H / s2;
+      pv.s = s2;
+      pv.fx = (px - sx * w2 + w2 / 2) / W;
+      pv.fy = (py - sy * h2 + h2 / 2) / H;
+      clampView();
+      applyView();
+    }
+    if (resetBtn) {
+      resetBtn.onclick = function () {
+        pv.s = 1; pv.fx = 0.5; pv.fy = 0.5;
+        applyView();
+      };
+      applyView();   // set initial button state
+    }
+
+    svgEl.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.18 : 1 / 1.18);
+    }, { passive: false });
+    svgEl.addEventListener('dblclick', function (e) { zoomAt(e.clientX, e.clientY, 1.6); });
+
+    // pan (1 finger / mouse drag) + pinch zoom (2 fingers)
+    var pMap = {};
+    var pinchD0 = 0;
+    var dragMoved = 0;
+    svgEl.addEventListener('pointerdown', function (e) {
+      pMap[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var ids = Object.keys(pMap);
+      if (ids.length === 1) dragMoved = 0;
+      if (ids.length === 2) {
+        var a = pMap[ids[0]], b = pMap[ids[1]];
+        pinchD0 = Math.hypot(a.x - b.x, a.y - b.y);
+      }
+      try { svgEl.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    svgEl.addEventListener('pointerup', function (e) { delete pMap[e.pointerId]; pinchD0 = 0; });
+    svgEl.addEventListener('pointercancel', function (e) { delete pMap[e.pointerId]; pinchD0 = 0; });
+
     svgEl.addEventListener('pointermove', function (e) {
+      var ids = Object.keys(pMap);
+      var prev = pMap[e.pointerId];
+      // pinch: zoom around the midpoint of the two fingers
+      if (prev && ids.length === 2) {
+        pMap[e.pointerId] = { x: e.clientX, y: e.clientY };
+        var ks = Object.keys(pMap);
+        var a = pMap[ks[0]], b = pMap[ks[1]];
+        var d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (pinchD0 > 0 && d > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinchD0);
+        pinchD0 = d;
+        dragMoved += 12;
+        return;
+      }
+      // drag: pan the view
+      if (prev && ids.length === 1 && (e.buttons || e.pointerType !== 'mouse')) {
+        var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+        pMap[e.pointerId] = { x: e.clientX, y: e.clientY };
+        var rect0 = svgEl.getBoundingClientRect();
+        var v0b = vb();
+        pv.fx -= (dx * v0b.w / rect0.width) / W;
+        pv.fy -= (dy * v0b.h / rect0.height) / H;
+        clampView();
+        applyView();
+        dragMoved += Math.abs(dx) + Math.abs(dy);
+        if (dragMoved > 6) { guide.style.display = 'none'; readout.textContent = ''; }
+        return;
+      }
       var p = toVb(e);
       if (p.x < padL || p.x > padL + plotW) { guide.style.display = 'none'; readout.textContent = ''; return; }
       guide.style.display = '';
@@ -185,6 +305,7 @@
       guide.style.display = 'none'; readout.textContent = '';
     });
     svgEl.addEventListener('click', function (e) {
+      if (dragMoved > 8) { dragMoved = 0; return; }   // was a pan, not a tap
       var c = e.target.closest('[data-rod]');
       if (c) {
         var n = parseInt(c.dataset.rod, 10);
@@ -214,6 +335,19 @@
     }, 160);
   });
 
+  // the map must follow the device too: on resize / rotation, resize the map
+  // container and re-fit it to the bore so everything stays in view
+  var mT;
+  root.addEventListener('resize', function () {
+    clearTimeout(mT);
+    mT = setTimeout(function () {
+      var host = HB.$('#map-host');
+      if (!host || !host._map) return;
+      try { host._map.invalidateSize(); } catch (e) {}
+      if (host._overlays && host._overlays.length) HB.viz.mapFollow();
+    }, 220);
+  });
+
   /* ================= LEAFLET MAP ================= */
 
   var TILE = {
@@ -232,15 +366,19 @@
   };
   var LABELS_URL = 'https://server.arcgisonline.com/arcgis/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}';
 
-  HB.viz.map = function (host, bore, forceStyle) {
+  HB.viz.map = function (host, bore, forceStyleOrOpts) {
     if (!host) return;
     if (!root.L) { host.innerHTML = '<div class="map-msg">Map library not loaded (offline?).</div>'; return; }
+
+    // backwards compatible: boolean = forceStyle, object = { forceStyle, quiet }
+    var opts = (forceStyleOrOpts && typeof forceStyleOrOpts === 'object') ? forceStyleOrOpts : { forceStyle: !!forceStyleOrOpts };
+    var quiet = !!opts.quiet;   // quiet = report/print mode: no locate button, no toolbar hints
 
     var style = HB.store.data.settings.imagery || 'satellite';
     var map = host._map;
     var base, labels;
 
-    if (!map || forceStyle) {
+    if (!map || opts.forceStyle) {
       if (map) { map.remove(); host._map = null; }
       map = L.map(host, { zoomControl: true, attributionControl: true });
       host._map = map;
@@ -325,7 +463,7 @@
     }
 
     // locate control
-    if (!host._locate) {
+    if (!quiet && !host._locate) {
       host._locate = L.control({ position: 'bottomright' });
       host._locate.onAdd = function () {
         var div = L.DomUtil.create('div', 'locate-btn');
@@ -348,10 +486,10 @@
     // centre
     var centre = (e && x) ? null : (e || x);
     if (bounds.length) {
-      try { map.fitBounds(L.latLngBounds(bounds).pad(0.25), { maxZoom: 18 }); }
-      catch (err) { map.setView(bounds[0], 16); }
+      try { map.fitBounds(L.latLngBounds(bounds).pad(0.32), { maxZoom: 16 }); }
+      catch (err) { map.setView(bounds[0], 15); }
     } else if (centre) {
-      map.setView([centre.lat, centre.lng], 16);
+      map.setView([centre.lat, centre.lng], 15);
     } else if (!map._initiated) {
       map.setView([-33.86, 151.2], 11); // fallback view until GPS is set
       map._initiated = true;
@@ -361,6 +499,7 @@
     setTimeout(function () { try { map.invalidateSize(); } catch (e) {} }, 0);
 
     // hint when GPS missing
+    if (quiet) return;
     var tb = HB.$('.map-toolbar');
     if (tb) {
       var hint = HB.$('#map-hint');
@@ -378,7 +517,7 @@
     var host = HB.$('#map-host');
     if (host && host._map && host._overlays && host._overlays.length) {
       var group = L.featureGroup(host._overlays);
-      try { host._map.fitBounds(group.getBounds().pad(0.25), { maxZoom: 18 }); } catch (e) {}
+      try { host._map.fitBounds(group.getBounds().pad(0.3), { maxZoom: 16 }); } catch (e) {}
     }
   };
 
