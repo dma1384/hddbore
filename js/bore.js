@@ -223,6 +223,8 @@
       inp.addEventListener('change', function () {
         var f = inp.dataset.plan;
         b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
+        if (f === 'horizontalLength') b.plan._runManual = true;
+        if (f === 'entryAngle' || f === 'exitAngle') b.plan._anglesTouched = true;
         HB.store.updateBore(b);
         refreshPlanDerived(b);
       });
@@ -292,12 +294,14 @@
       return;
     }
     var nextSeen = false;
+    var cp = G.controlPoints(b);
     var rows = rowsAll.map(function (r) {
       var horiz = G.stationToHorizontal(b.plan, r.station);
       var cls = '';
-      if (r.done) cls = ' class="row-done"';
-      else if (!nextSeen) { cls = ' class="row-next"'; nextSeen = true; }
-      return '<tr' + cls + '>' +
+      if (r.done) cls += 'row-done';
+      else if (!nextSeen) { cls += 'row-next'; nextSeen = true; }
+      if (cp.crossRods.indexOf(r.n) >= 0) cls += ' row-cross';
+      return '<tr' + (cls ? ' class="' + cls + '"' : '') + '>' +
         '<td><b>' + r.n + '</b></td>' +
         '<td>' + HB.fmt.len(r.station, b.units, 1) + '</td>' +
         '<td>' + HB.fmt.len(horiz, b.units, 1) + '</td>' +
@@ -318,6 +322,10 @@
         : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry fails too.' : '')) +
       '</div>';
+    var cpBits = [];
+    if (cp.crossRods.length) cpBits.push('utility crossings at rod' + (cp.crossRods.length === 1 ? '' : 's') + ' ' + cp.crossRods.join(', '));
+    if (cp.maxDepthRod) cpBits.push('deepest at rod ' + cp.maxDepthRod);
+    if (cpBits.length) check += '<div class="hint" style="margin:6px 0 0">Control points: ' + cpBits.join(' \u00B7 ') + '.</div>';
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
@@ -354,12 +362,28 @@
     HB.toast('Getting GPS\u2026', 'info', 1500);
     navigator.geolocation.getCurrentPosition(function (pos) {
       b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      HB.store.updateBore(b);
-      var el = HB.$('#gps-' + which);
-      if (el) el.innerHTML = gpsText(b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS']);
+      // auto-plan: with both survey points the run length is a measurement —
+      // derive it (unless hand-set) and set angles while they're untouched
+      var bits = [];
+      if (b.plan.entryGPS && b.plan.exitGPS) {
+        var hm = G.haversine(b.plan.entryGPS, b.plan.exitGPS);
+        if (hm > 0 && !b.plan._runManual) {
+          b.plan.horizontalLength = +HB.dist(hm, b.units).toFixed(1);
+          bits.push('run ' + HB.fmt.len(b.plan.horizontalLength, b.units, 0));
+          if (!b.plan._anglesTouched) {
+            var sp0 = G.startPlan(b);
+            b.plan.entryAngle = +sp0.recAngle.toFixed(1);
+            b.plan.exitAngle = +(-sp0.recAngle).toFixed(1);
+            bits.push('angles ' + sp0.recAngle.toFixed(1) + '\u00B0');
+          }
+        }
+      }
       var n = remeasureUtilityStations(b);
+      HB.store.updateBore(b);
       HB.toast((which === 'entry' ? 'Entry' : 'Exit') + ' GPS set (\u00B1' + Math.round(pos.coords.accuracy) + ' m)' +
+        (bits.length ? ' \u00B7 auto-plan: ' + bits.join(', ') : '') +
         (n ? ' \u00B7 ' + n + ' utilit' + (n === 1 ? 'y re-measured' : 'ies re-measured') : ''));
+      HB.renderTab(b, 'plan');
     }, function () { HB.toast('Could not get a GPS fix', 'warn'); }, { enableHighAccuracy: true, timeout: 12000 });
   }
 
@@ -629,8 +653,14 @@
   /* ---------------- UTILITIES tab ---------------- */
 
   function renderUtilities(b, body) {
-    body.innerHTML = '' +
-      '<div class="tab-grid">' +
+    var hits = (b.utilities || []).map(function (ut) { return { ut: ut, pr: G.utilityProximity(b, ut) }; })
+      .filter(function (x) { return x.pr && x.pr.hit; });
+    body.innerHTML = (hits.length ? '<div class="bend-warn">' + hits.map(function (x) {
+      return '\u26A0 <b>' + HB.esc(x.ut.name) + '</b>: bore path within ' + HB.fmt.len(x.pr.radius, b.units, 0) +
+        ' of it at station ' + HB.fmt.len(x.pr.station, b.units, 1) + ' (bore ' + HB.fmt.len(x.pr.boreDepth, b.units, 2) +
+        ' vs utility ' + HB.fmt.len(x.ut.depth, b.units, 2) + ', separation ' + HB.fmt.len(x.pr.dist, b.units, 1) +
+        '). Verify the locate and slow down.';
+    }).join('<br>') + '</div>' : '') + '<div class="tab-grid">' +
         '<div class="panel">' +
           '<h3 class="panel-title">Add a utility crossing</h3>' +
           '<label class="field"><span>Name / description</span><input class="input" id="ut-name" placeholder="e.g. 150 sewer main"></label>' +
@@ -652,6 +682,9 @@
           '</div>' +
           '<div class="grid2">' +
             '<label class="field"><span>Diameter (in)</span><input class="input" id="ut-dia" type="number" step="0.25" placeholder="e.g. 6"></label>' +
+            '<label class="field"><span>Alert radius (' + HB.unitLabel(b.units) + ', 0 = off)</span><input class="input" id="ut-radius" type="number" step="0.5" value="0"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
             '<label class="field"><span>Note</span><input class="input" id="ut-note"></label>' +
           '</div>' +
           '<div class="gps-row">' +
@@ -680,7 +713,7 @@
         HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(5) + ', ' + utGps.lng.toFixed(5) +
           (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
         if (m != null) HB.$('#ut-station').value = m.toFixed(1);
-        HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set');
+        HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
       }, function () { HB.toast('No GPS fix', 'warn'); });
     };
     HB.$('#ut-add').onclick = function () {
@@ -699,7 +732,9 @@
         station: station, depth: depth,
         crossing: HB.$('#ut-crossing').value,
         cover: G.num(HB.$('#ut-cover').value, 1),
-        diameter: G.num(HB.$('#ut-dia').value, 0), note: HB.$('#ut-note').value.trim(),
+        diameter: G.num(HB.$('#ut-dia').value, 0),
+        radius: G.num(HB.$('#ut-radius').value, 0),
+        note: HB.$('#ut-note').value.trim(),
         gps: utGps
       });
       b.utilities.sort(function (x, y) { return x.station - y.station; });
@@ -721,6 +756,7 @@
     }
     host.innerHTML = '<div class="ut-list">' + b.utilities.map(function (ut) {
       var c = G.utilityCover(b, ut);
+      var pr = G.utilityProximity(b, ut);
       var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
       var statusLabel = { ok: 'OK', low: 'Low cover', clash: 'Clash', 'wrong-way': 'Wrong side' }[c.status] || c.status;
       var statusColor = { ok: '#27ae60', low: '#f2994a', clash: '#eb5757', 'wrong-way': '#9b51e0' }[c.status] || '#828282';
@@ -732,7 +768,8 @@
           '<div class="ut-sub">Station ' + HB.fmt.len(ut.station, b.units, 1) + ' &middot; depth ' + HB.fmt.len(ut.depth, b.units, 2) +
             ' &middot; <b>' + crossLabel + '</b>' +
             (ut.diameter ? ' &middot; \u2300' + HB.fmt.dia(ut.diameter) : '') +
-            (ut.gps ? ' &middot; <span title="GPS located">\uD83D\uDCCD located</span>' : '') + '</div>' +
+            (ut.gps ? ' &middot; <span title="GPS located">\uD83D\uDCCD located</span>' : '') +
+            (pr && pr.hit ? ' &middot; <span class="ut-hit" title="Bore path inside alert radius">\u26A0 within ' + HB.fmt.len(pr.radius, b.units, 0) + '</span>' : '') + '</div>' +
         '</div>' +
         '<div class="ut-calc">' +
           '<div><span>need bore @</span><b>' + HB.fmt.len(c.requiredBoreDepth, b.units, 2) + '</b></div>' +
@@ -775,6 +812,9 @@
           '</div>' +
           '<div class="grid2">' +
             '<label class="field"><span>Diameter (in)</span><input class="input" id="eu-dia" type="number" step="0.25" value="' + G.num(ut.diameter, 0) + '"></label>' +
+            '<label class="field"><span>Alert radius (' + HB.unitLabel(b.units) + ', 0 = off)</span><input class="input" id="eu-radius" type="number" step="0.5" value="' + G.num(ut.radius, 0) + '"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
             '<label class="field"><span>Note</span><input class="input" id="eu-note" value="' + HB.esc(ut.note || '') + '"></label>' +
           '</div>' +
           '<div class="gps-row">' +
@@ -793,7 +833,8 @@
               var m = G.stationFromLatLng(b, euGps);
               w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(5) + ', ' + euGps.lng.toFixed(5) +
                 (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
-              HB.toast(m != null ? 'GPS set \u2014 station auto-measured' : 'GPS set');
+              if (m != null) w.querySelector('#eu-st').value = m.toFixed(1);
+              HB.toast(m != null ? 'GPS set \u2014 station auto-measured' : 'GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
             }, function () { HB.toast('No GPS fix', 'warn'); });
           };
           var clr = w.querySelector('#eu-gps-clear');
@@ -805,6 +846,7 @@
             ut.crossing = w.querySelector('#eu-crossing').value;
             ut.cover = G.num(w.querySelector('#eu-cover').value, 1);
             ut.diameter = G.num(w.querySelector('#eu-dia').value, 0);
+            ut.radius = G.num(w.querySelector('#eu-radius').value, 0);
             ut.note = w.querySelector('#eu-note').value.trim();
             ut.gps = euGps;
             // GPS wins: re-measure the station from the entry point

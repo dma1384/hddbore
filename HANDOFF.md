@@ -40,6 +40,21 @@ migration via `_unitsUntouched`), plus per-bore defaults (`defRodLength`,
 (5→8, 4→9). Smoke-test note: `store.bores()` sorts by `created` desc and both
 demo bores can share a millisecond — tests must not assume which is `[0]`.
 
+**Field-test round 3:** (a) **auto-plan** — pinning entry+exit GPS now derives
+the run length from haversine (unless the run was hand-set, `plan._runManual`)
+and sets entry/exit angles from `startPlan` while they're untouched
+(`plan._anglesTouched`); (b) **utility alert radius** — per-utility `radius`
+(0 = off) + `G.utilityProximity` (3D separation of the projected path from the
+utility: lateral offset from the entry→exit line + depth gap; equirectangular
+projection MUST be in metres, degrees-as-metres was a bug); red banner + row
+badge when the path enters the radius; (c) **control points** in the prelim
+(rod crossings of utilities get `.row-cross`, deepest rod named) per the
+Wolf Machinery planning guide's rod-by-rod format; (d) utility **clearance is
+measured against the reamed (finished-hole) envelope**, not the pilot
+centreline; (e) bug: the utility **edit** modal pinned GPS but never live-
+filled its station input (save did) — now fills like the add form, and pinning
+without entry GPS warns instead of silently doing nothing.
+
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
    (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a

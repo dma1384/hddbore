@@ -255,6 +255,32 @@ ok('utility crossing auto-calculates the bore depth', () => {
   if (Math.abs(c.requiredBoreDepth - (ut.depth - ut.cover)) > 1e-6) throw new Error('over reqD wrong: ' + c.requiredBoreDepth);
 });
 
+ok('utility proximity radius alerts', () => {
+  const b = HB.store.getBore(bore.id);
+  const ut = b.utilities[0];
+  const ll = G.stationToLatLng(b, ut.station);
+  ut.gps = ll;
+  ut.radius = 0;
+  if (G.utilityProximity(b, ut).hit !== false) throw new Error('radius 0 should never hit');
+  ut.radius = 50;                       // on-line: separation is just the depth gap
+  if (!G.utilityProximity(b, ut).hit) throw new Error('on-line utility inside 50 should hit');
+  // ~1.1 km perpendicular to the entry→exit line (same equirectangular space)
+  const e0 = b.plan.entryGPS, x0 = b.plan.exitGPS;
+  const k0 = Math.cos(e0.lat * Math.PI / 180);
+  const exv = x0.lat - e0.lat, eyv = (x0.lng - e0.lng) * k0;
+  const len0 = Math.hypot(exv, eyv) || 1;
+  ut.gps = { lat: ll.lat + (-eyv / len0) * 0.01, lng: ll.lng + (exv / len0) * 0.01 / k0 };
+  if (G.utilityProximity(b, ut).hit) throw new Error('1 km lateral should not hit a 50 radius');
+  ut.radius = 0; ut.gps = ll;
+});
+
+ok('control points flag crossings + deepest rod', () => {
+  const b = HB.store.getBore(bore.id);
+  const cp = G.controlPoints(b);
+  if (!(cp.maxDepthRod >= 1)) throw new Error('maxDepthRod bad');
+  if (!cp.crossRods.length) throw new Error('demo utility should cross a rod');
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

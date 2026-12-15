@@ -300,7 +300,10 @@
     var units = bore.units || 'm';
     var U = num(u.depth, 0);                              // utility depth
     var D = boreDepthAtStation(bore, num(u.station, 0));  // actual bore depth here
-    var pipeR = inchTo(units, num(bore.plan.pipeDiameter, 0)) / 2;
+    // clearance is measured against the FINISHED (reamed) envelope, not the
+    // pilot centreline — the reamed hole is what passes the utility.
+    var envDia = num(bore.plan.reamerDiameter, 0) > 0 ? num(bore.plan.reamerDiameter, 0) : num(bore.plan.pipeDiameter, 0);
+    var pipeR = inchTo(units, envDia) / 2;
     var crossing = u.crossing === 'over' ? 'over' : 'under';
     var cover = num(u.cover, 0);                          // soil gap between bore & utility
     // the bore depth this crossing decision requires
@@ -380,6 +383,54 @@
     return h == null ? null : stationFromHorizontal(bore.plan, h);
   }
 
+  // Plan-view + depth proximity of the projected bore path to a GPS-pinned
+  // utility. lateral = perpendicular offset from the entry→exit line, vert =
+  // depth gap at the crossing station; dist is the true 3D separation. A
+  // utility's `radius` (0 = off) turns this into an alert zone.
+  function utilityProximity(bore, u) {
+    var e = bore.plan.entryGPS, x = bore.plan.exitGPS;
+    if (!e || !x || !u || !u.gps) return null;
+    var M_PER_DEG = 111320;                      // equirectangular, bore scale
+    var k = Math.cos(e.lat * DEG);
+    var ex = (x.lat - e.lat) * M_PER_DEG, ey = (x.lng - e.lng) * k * M_PER_DEG;
+    var px = (u.gps.lat - e.lat) * M_PER_DEG, py = (u.gps.lng - e.lng) * k * M_PER_DEG;
+    var len2 = ex * ex + ey * ey;
+    if (len2 <= 0) return null;
+    var dot = px * ex + py * ey;
+    var f = Math.max(0, Math.min(1, dot / len2));
+    var lateralM = Math.sqrt(Math.max(0, px * px + py * py - (dot * dot) / len2));
+    var lateral = lateralM * (bore.units === 'ft' ? 3.28084 : 1);
+    var station = stationFromHorizontal(bore.plan, f * num(bore.plan.horizontalLength, 0));
+    var D = boreDepthAtStation(bore, station);
+    var vert = Math.abs(D - num(u.depth, 0));
+    var dist = Math.sqrt(lateral * lateral + vert * vert);
+    var radius = num(u.radius, 0);
+    return {
+      lateral: lateral, station: station, boreDepth: D, vert: vert,
+      dist: dist, radius: radius, hit: radius > 0 && dist < radius
+    };
+  }
+
+  // Guide-style control points for the rod-by-rod plan: rods that cross a
+  // utility and the rod that reaches the deepest point of the design curve.
+  function controlPoints(bore) {
+    var rl = rodLength(bore);
+    var prof = plannedProfile(bore.plan, 120);
+    var maxDepthRod = 1, best = -Infinity;
+    for (var i = 0; i < prof.length; i++) {
+      var n = Math.max(1, Math.ceil(prof[i].station / rl));
+      if (prof[i].depth > best) { best = prof[i].depth; maxDepthRod = n; }
+    }
+    var seen = {};
+    (bore.utilities || []).forEach(function (u) {
+      seen[Math.max(1, Math.ceil(num(u.station, 0) / rl))] = 1;
+    });
+    return {
+      crossRods: Object.keys(seen).map(Number).sort(function (a, z) { return a - z; }),
+      maxDepthRod: maxDepthRod
+    };
+  }
+
   /* ---------- misc ---------- */
 
   function num(v, d) {
@@ -400,6 +451,8 @@
     progress: progress,
     startPlan: startPlan,
     utilityCover: utilityCover,
+    utilityProximity: utilityProximity,
+    controlPoints: controlPoints,
     inchTo: inchTo,
     rodLength: rodLength,
     stationToHorizontal: stationToHorizontal,
