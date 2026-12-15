@@ -194,8 +194,8 @@
           '<div class="gps-row">' +
             '<div class="gps-cell"><b>Entry</b>' +
               '<div class="grid2" style="margin:4px 0">' +
-                '<input class="input" type="number" step="0.00001" id="gps-entry-lat" placeholder="lat" value="' + (b.plan.entryGPS ? b.plan.entryGPS.lat : '') + '">' +
-                '<input class="input" type="number" step="0.00001" id="gps-entry-lng" placeholder="lng" value="' + (b.plan.entryGPS ? b.plan.entryGPS.lng : '') + '">' +
+                '<input class="input" type="number" step="0.000001" id="gps-entry-lat" placeholder="lat" value="' + (b.plan.entryGPS ? b.plan.entryGPS.lat : '') + '">' +
+                '<input class="input" type="number" step="0.000001" id="gps-entry-lng" placeholder="lng" value="' + (b.plan.entryGPS ? b.plan.entryGPS.lng : '') + '">' +
               '</div>' +
               '<div id="gps-entry" class="gps-val small">' + gpsText(b.plan.entryGPS) + '</div>' +
             '</div>' +
@@ -204,8 +204,8 @@
           '<div class="gps-row">' +
             '<div class="gps-cell"><b>Exit</b>' +
               '<div class="grid2" style="margin:4px 0">' +
-                '<input class="input" type="number" step="0.00001" id="gps-exit-lat" placeholder="lat" value="' + (b.plan.exitGPS ? b.plan.exitGPS.lat : '') + '">' +
-                '<input class="input" type="number" step="0.00001" id="gps-exit-lng" placeholder="lng" value="' + (b.plan.exitGPS ? b.plan.exitGPS.lng : '') + '">' +
+                '<input class="input" type="number" step="0.000001" id="gps-exit-lat" placeholder="lat" value="' + (b.plan.exitGPS ? b.plan.exitGPS.lat : '') + '">' +
+                '<input class="input" type="number" step="0.000001" id="gps-exit-lng" placeholder="lng" value="' + (b.plan.exitGPS ? b.plan.exitGPS.lng : '') + '">' +
               '</div>' +
               '<div id="gps-exit" class="gps-val small">' + gpsText(b.plan.exitGPS) + '</div>' +
             '</div>' +
@@ -310,7 +310,7 @@
       '<input class="input" data-plan="' + field + '" value="' + HB.esc(b.plan[field] || '') + '"></label>';
   }
   function gpsText(g) {
-    return g ? (g.lat.toFixed(5) + ', ' + g.lng.toFixed(5)) : '<i>not set</i>';
+    return g ? (g.lat.toFixed(6) + ', ' + g.lng.toFixed(6) + (g.acc ? ' \u00B1' + g.acc + ' m' : '')) : '<i>not set</i>';
   }
 
   function refreshPlanDerived(b) {
@@ -418,7 +418,7 @@
     if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
     HB.toast('Getting GPS\u2026', 'info', 1500);
     navigator.geolocation.getCurrentPosition(function (pos) {
-      b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
       // auto-plan: with both survey points the run length is a measurement —
       // derive it (unless hand-set) and set angles while they're untouched
       var bits = [];
@@ -550,10 +550,11 @@
     HB.$('#lf-gps').onclick = function () {
       if (!navigator.geolocation) return HB.toast('Geolocation not supported', 'warn');
       navigator.geolocation.getCurrentPosition(function (pos) {
-        gpsData = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        HB.$('#lf-gps-val').textContent = gpsData.lat.toFixed(5) + ', ' + gpsData.lng.toFixed(5);
+        gpsData = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
+        HB.$('#lf-gps-val').textContent = gpsData.lat.toFixed(6) + ', ' + gpsData.lng.toFixed(6) + ' \u00B1' + gpsData.acc + ' m';
+        if (gpsData.acc > 10) HB.toast('GPS \u00B1' + gpsData.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
         HB.toast('GPS pinned');
-      }, function () { HB.toast('No GPS fix', 'warn'); });
+      }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
     };
     var cancel = HB.$('#lf-cancel');
     if (cancel) cancel.onclick = function () { renderTab(b, 'log'); };
@@ -766,13 +767,14 @@
     HB.$('#ut-gps').onclick = function () {
       if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
       navigator.geolocation.getCurrentPosition(function (pos) {
-        utGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        utGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
         var m = G.stationFromLatLng(b, utGps);
-        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(5) + ', ' + utGps.lng.toFixed(5) +
+        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(6) + ', ' + utGps.lng.toFixed(6) + ' \u00B1' + utGps.acc + ' m' +
           (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
         if (m != null) HB.$('#ut-station').value = m.toFixed(1);
+        if (utGps.acc > 10) HB.toast('GPS \u00B1' + utGps.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
         HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
-      }, function () { HB.toast('No GPS fix', 'warn'); });
+      }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
     };
     HB.$('#ut-add').onclick = function () {
       var name = HB.$('#ut-name').value.trim();
@@ -836,11 +838,25 @@
         '</div>' +
         '<span class="ut-status" style="--c:' + statusColor + '">' + statusLabel + '</span>' +
         '<div class="ut-act">' +
+          (ut.gps ? '<button class="icon-btn" data-ut-rem="' + ut.id + '" title="Re-measure station from pinned GPS">\u21BB</button>' : '') +
           '<button class="icon-btn" data-ut-edit="' + ut.id + '" title="Edit">\u270E</button>' +
           '<button class="icon-btn danger-text" data-ut-del="' + ut.id + '" title="Delete">\u2715</button>' +
         '</div>' +
       '</div>';
     }).join('') + '</div>';
+
+    HB.on(host, 'click', '[data-ut-rem]', function (e, t) {
+      var ut = b.utilities.find(function (x) { return x.id === t.dataset.utRem; });
+      if (!ut || !ut.gps) return;
+      if (!b.plan.entryGPS) { HB.toast('Set entry GPS (or type coords) first', 'warn'); return; }
+      var m = G.stationFromLatLng(b, ut.gps);
+      if (m == null) { HB.toast('Could not measure a station from that GPS', 'warn'); return; }
+      ut.station = +m.toFixed(1);
+      b.utilities.sort(function (x, z) { return x.station - z.station; });
+      HB.store.updateBore(b);
+      HB.toast('Station re-measured: ' + HB.fmt.len(ut.station, b.units, 1) + ' from entry');
+      renderTab(b, 'utilities');
+    });
 
     HB.on(host, 'click', '[data-ut-del]', function (e, t) {
       e.stopPropagation();
@@ -887,13 +903,14 @@
           if (gpsBtn) gpsBtn.onclick = function () {
             if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
             navigator.geolocation.getCurrentPosition(function (pos) {
-              euGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              euGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
               var m = G.stationFromLatLng(b, euGps);
-              w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(5) + ', ' + euGps.lng.toFixed(5) +
+              w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(6) + ', ' + euGps.lng.toFixed(6) + ' \u00B1' + euGps.acc + ' m' +
                 (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
               if (m != null) w.querySelector('#eu-st').value = m.toFixed(1);
+              if (euGps.acc > 10) HB.toast('GPS \u00B1' + euGps.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
               HB.toast(m != null ? 'GPS set \u2014 station auto-measured' : 'GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
-            }, function () { HB.toast('No GPS fix', 'warn'); });
+            }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
           };
           var clr = w.querySelector('#eu-gps-clear');
           if (clr) clr.onclick = function () { euGps = null; w.querySelector('#eu-gps-val').textContent = 'not set \u2014 uses station'; };

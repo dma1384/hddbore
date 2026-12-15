@@ -313,9 +313,10 @@
       if (ug) ug.onclick = function () {
         if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
         navigator.geolocation.getCurrentPosition(function (pos) {
-          var g = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          w.querySelector('#as-u-gpsval').textContent = g.lat.toFixed(5) + ', ' + g.lng.toFixed(5);
+          var g = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
+          w.querySelector('#as-u-gpsval').textContent = g.lat.toFixed(6) + ', ' + g.lng.toFixed(6) + ' \u00B1' + g.acc + ' m';
           w._asUgps = g;
+          if (g.acc > 10) HB.toast('GPS \u00B1' + g.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
           var m = G.stationFromLatLng({ plan: planStub().plan, units: s.units }, g);
           if (m != null) {
             w.querySelector('#as-u-st').value = m.toFixed(1);
@@ -323,7 +324,7 @@
           } else {
             HB.toast('Utility GPS set — entry GPS missing, station not measured', 'warn');
           }
-        }, function () { HB.toast('No GPS fix', 'warn'); });
+        }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
       };
       var ua = w.querySelector('[data-asuadd]');
       if (ua) ua.onclick = function () {
@@ -400,6 +401,8 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
+  // fresh, high-accuracy fixes only — never a cached low-accuracy one
+  HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   HB.degToPct = function (deg) { return Math.tan(deg * Math.PI / 180) * 100; };
   HB.pctToDeg = function (p) { return Math.atan(p / 100) * 180 / Math.PI; };
 

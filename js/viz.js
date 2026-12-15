@@ -489,7 +489,7 @@
             host._me = L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: '#4285f4', fillOpacity: 1 }).addTo(map)
               .bindTooltip('You (\u00B1' + Math.round(pos.coords.accuracy) + ' m)').openTooltip();
             map.panTo(ll);
-          });
+          }, function () {}, HB.geoOpts());
         });
         return div;
       };
