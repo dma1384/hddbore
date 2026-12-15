@@ -1123,6 +1123,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .rod-table .row-rig td { font-style: italic; opacity: .8; border-top: 1px dashed var(--line, #ccc); }
 .rig-box { fill: #a6432f; }
 .rig-string { stroke: #a6432f; stroke-width: 2; }
+.stepper { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.stepper .step { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(128, 128, 128, .15); opacity: .7; }
+.stepper .step.on { background: var(--accent); color: #fff; opacity: 1; }
+.stepper .step.done { opacity: 1; color: var(--accent); }
 
 /* print / PDF report */
 #report-root { display: none; }
@@ -1178,6 +1182,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       <span class="brand-txt"><b>HDD&nbsp;Bore</b><small>bore logging &amp; planning</small></span>
     </a>
     <div class="head-actions">
+      <button class="btn ghost" id="btn-assist">Assisted plan</button>
       <button class="btn primary" id="btn-new">+ New bore</button>
       <button class="icon-btn light" id="btn-theme" title="Switch to dark mode" aria-label="Switch to dark mode">☾</button>
       <button class="icon-btn light" id="btn-settings" title="Settings">⚙</button>
@@ -1815,6 +1820,206 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     });
     if (changed) { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} }
   }
+
+  /* ---------------- assisted plan (guided field wizard) ---------------- */
+
+  // A step-by-step interview: entry, exit, shot, sizes, optional utility
+  // crossings, then a review that calculates the whole plan (run, rods,
+  // recommended entry angle, projected exit depth) and creates the bore.
+  HB.assist = function () {
+    var s = HB.store.data.settings;
+    var st = { step: 0, entryGPS: null, exitGPS: null, utils: [] };
+    var TITLES = ['Entry point', 'Exit point', 'The shot', 'Sizes & lengths', 'Utility crossings', 'Review & create'];
+
+    var saved = {};
+    function capture(w) { w.querySelectorAll('#as-body .input').forEach(function (el) { saved[el.id] = el.value; }); }
+    function numv(w, id, dflt) {
+      var v = saved[id];
+      if (v === undefined) { var el = w.querySelector('#' + id); v = el ? el.value : ''; }
+      return (v === '' || v == null) ? dflt : G.num(v, dflt);
+    }
+    function si(label, value) { return '<div class="sum-item"><span>' + label + '</span><b>' + value + '</b></div>'; }
+    function coords(w, p) {
+      var laEl = w.querySelector('#as-' + p + 'lat');
+      var lnEl = w.querySelector('#as-' + p + 'lng');
+      if (!laEl || !lnEl) return;   // step not rendered yet
+      var la = parseFloat(laEl.value);
+      var ln = parseFloat(lnEl.value);
+      if (isFinite(la) && isFinite(ln)) st[p === 'e' ? 'entryGPS' : 'exitGPS'] = { lat: la, lng: ln };
+    }
+    function gpsLine(p, label, g) {
+      return '<div class="gps-row"><div class="gps-cell"><b>' + label + '</b>' +
+        '<div class="gps-val small">' + (g ? g.lat.toFixed(5) + ', ' + g.lng.toFixed(5) : 'not set') + '</div></div>' +
+        '<button class="btn small" data-asgps="' + p + '">Use my location</button></div>' +
+        '<div class="grid2">' +
+        '<label class="field"><span>Latitude</span><input class="input" id="as-' + p + 'lat" type="number" step="0.00001" value="' + (g ? g.lat : '') + '"></label>' +
+        '<label class="field"><span>Longitude</span><input class="input" id="as-' + p + 'lng" type="number" step="0.00001" value="' + (g ? g.lng : '') + '"></label>' +
+        '</div>';
+    }
+    function gpsWire(w) {
+      w.querySelectorAll('[data-asgps]').forEach(function (btn) {
+        btn.onclick = function () {
+          if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+          navigator.geolocation.getCurrentPosition(function (pos) {
+            var p = btn.dataset.asgps;
+            st[p === 'e' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+            render(w);
+          }, function () { HB.toast('No GPS fix', 'warn'); });
+        };
+      });
+    }
+    function planStub() {
+      return {
+        units: s.units,
+        plan: {
+          rodLength: numv(cur, 'as-rodlen', s.defRodLength != null ? s.defRodLength : 3),
+          horizontalLength: runLen(),
+          entryDepth: numv(cur, 'as-epit', 0),
+          exitDepth: numv(cur, 'as-xpit', 0),
+          entryAngle: numv(cur, 'as-angle', 0),
+          maxRodBend: numv(cur, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0),
+          pipeDiameter: numv(cur, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9),
+          reamerDiameter: numv(cur, 'as-reamer', 0),
+          entryGPS: st.entryGPS, exitGPS: st.exitGPS
+        },
+        rods: [], utilities: []
+      };
+    }
+    function runLen() {
+      var el = cur && cur.querySelector('#as-run');
+      if (el && el.value !== '') return G.num(el.value, 0);
+      if (st.entryGPS && st.exitGPS) return +HB.dist(G.haversine(st.entryGPS, st.exitGPS), s.units).toFixed(1);
+      return 0;
+    }
+    var cur = null;
+
+    function bodyFor(w) {
+      var i = st.step, h = '';
+      if (i === 0) {
+        h = gpsLine('e', 'Entry (survey point)', st.entryGPS) +
+          '<label class="field"><span>Entry pit depth (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-epit" type="number" step="0.1" value="' + numv(w, 'as-epit', 0) + '" placeholder="bit enters ground here"></label>' +
+          '<p class="hint">The drill sits at ground level and angles into the pit; the bit enters the ground at the pit floor.</p>';
+      } else if (i === 1) {
+        h = gpsLine('x', 'Exit (survey point)', st.exitGPS) +
+          '<label class="field"><span>Exit pit depth (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-xpit" type="number" step="0.1" value="' + numv(w, 'as-xpit', 0) + '" placeholder="depth at the exit stake"></label>';
+      } else if (i === 2) {
+        var sp = G.startPlan(planStub());
+        h = '<div class="grid2">' +
+          '<label class="field"><span>Entry angle (deg, down +)</span><input class="input" id="as-angle" type="number" step="0.5" value="' + (numv(w, 'as-angle', '') === '' ? '' : numv(w, 'as-angle', 0)) + '" placeholder="auto ' + sp.recAngle.toFixed(1) + '"></label>' +
+          '<label class="field"><span>Max rod bend (%)</span><input class="input" id="as-maxbend" type="number" step="0.5" value="' + numv(w, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0) + '"></label>' +
+          '</div>' +
+          '<label class="field"><span>Rod length (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-rodlen" type="number" step="0.1" value="' + numv(w, 'as-rodlen', s.defRodLength != null ? s.defRodLength : 3) + '"></label>' +
+          '<p class="hint">Leave the angle blank to use the recommended entry angle — rod 1 then penetrates a straight tan(angle) × rod length from the pit floor.</p>';
+      } else if (i === 3) {
+        var sp2 = G.startPlan(planStub());
+        h = '<label class="field"><span>Run length (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-run" type="number" step="0.1" value="' + (numv(w, 'as-run', '') === '' ? '' : numv(w, 'as-run', 0)) + '" placeholder="' + (st.entryGPS && st.exitGPS ? 'from GPS ' + runLen() : 'horizontal distance') + '"></label>' +
+          '<div class="grid2">' +
+          '<label class="field"><span>Product / pipe ⌀ (in)</span><input class="input" id="as-pipe" type="number" step="0.25" value="' + numv(w, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9) + '"></label>' +
+          '<label class="field"><span>Final hole ⌀ (in)</span><input class="input" id="as-reamer" type="number" step="0.25" value="' + numv(w, 'as-reamer', 0) + '" placeholder="reamed size"></label>' +
+          '</div>' +
+          '<p class="hint">Clearances are checked against the final (reamed) hole, not the pilot.</p>';
+      } else if (i === 4) {
+        h = '<div class="grid2">' +
+          '<label class="field"><span>Name</span><input class="input" id="as-u-name" placeholder="e.g. 150 sewer main"></label>' +
+          '<label class="field"><span>Depth (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-depth" type="number" step="0.1"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+          '<label class="field"><span>Required clearance (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-clear" type="number" step="0.1" value="1"></label>' +
+          '<label class="field"><span>Crossing</span><select class="input" id="as-u-side"><option value="under">bore UNDER it</option><option value="over">bore OVER it</option></select></label>' +
+          '</div>' +
+          '<div class="gps-row"><div class="gps-cell"><b>Position</b><div class="gps-val small" id="as-u-gpsval">not set — enter station</div></div>' +
+          '<button class="btn small" data-asugps>Use my location</button></div>' +
+          '<label class="field"><span>Station (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-st" type="number" step="0.1"></label>' +
+          '<button class="btn ghost small" data-asuadd>+ Add this crossing</button>' +
+          (st.utils.length ? '<div class="ut-list" style="margin-top:8px">' + st.utils.map(function (x) { return '<div class="ut-item"><div class="ut-main"><div class="ut-name">' + HB.esc(x.name) + '</div><div class="ut-sub">station ' + HB.fmt.len(x.station, s.units, 1) + ' · depth ' + HB.fmt.len(x.depth, s.units, 2) + (x.gps ? ' · located' : '') + '</div></div></div>'; }).join('') + '</div>' : '') +
+          '<p class="hint">Optional — add as many verified crossings as you like, or skip.</p>';
+      } else {
+        var b = planStub();
+        var sp3 = G.startPlan(b);
+        var okAll = sp3.feasible;
+        h = '<div class="summary-strip">' +
+          si('Run (horiz)', HB.fmt.len(runLen(), s.units, 1)) +
+          si('Rods', sp3.rods) +
+          si('Entry angle', (numv(w, 'as-angle', '') === '' ? sp3.recAngle.toFixed(1) + '° rec' : numv(w, 'as-angle', 0) + '°')) +
+          si('Projected exit', HB.fmt.len(sp3.projected, s.units, 2)) +
+          si('Exit target', HB.fmt.len(G.num(b.plan.exitDepth, 0), s.units, 2)) +
+          si('Crossings', st.utils.length) +
+          '</div>' +
+          (okAll ? '<div class="bend-ok">Plan is workable within the max rod bend — projected depth lands in the exit pit.</div>'
+                 : '<div class="bend-warn"><b>Check before drilling:</b> at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ' the hole projects to ' + HB.fmt.len(sp3.projected, s.units, 2) + ' vs a target of ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), s.units, 2) + '.</div>') +
+          '<p class="hint">Creating fills every plan field — you can still adjust anything afterwards on the plan tab.</p>';
+      }
+      return '<div class="stepper">' + TITLES.map(function (t, k) { return '<span class="step' + (k === i ? ' on' : '') + (k < i ? ' done' : '') + '">' + (k + 1) + ' ' + t + '</span>'; }).join('') + '</div>' + h +
+        '<div class="row-btns" style="margin-top:12px">' +
+        (i > 0 ? '<button class="btn ghost" data-asback>Back</button>' : '<button class="btn ghost" data-close>Cancel</button>') +
+        (i < 5 ? '<button class="btn primary" data-asnext>Next</button>' : '<button class="btn primary" data-ascreate>Create bore</button>') +
+        '</div>';
+    }
+
+    function create(w) {
+      coords(w, 'e'); coords(w, 'x');
+      var b = planStub();
+      var angV = saved['as-angle'];
+      var spc = G.startPlan(b);
+      b.plan.entryAngle = (angV === undefined || angV === '') ? +spc.recAngle.toFixed(1) : G.num(angV, 0);
+      b.plan.exitAngle = -b.plan.entryAngle;
+      b.name = 'Assisted bore';
+      b.utilities = st.utils.slice();
+      var created = HB.store.addBore(b);
+      HB.closeModal();
+      HB.go('#/bore/' + created.id + '?tab=plan');
+      HB.toast('Bore created from the assisted plan');
+    }
+
+    function render(w) {
+      capture(w);
+      cur = w;
+      var host = w.querySelector('#as-body');
+      if (!host) return;
+      host.innerHTML = bodyFor(w);
+      gpsWire(w);
+      var ug = w.querySelector('[data-asugps]');
+      if (ug) ug.onclick = function () {
+        if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          w.querySelector('#as-u-gpsval').textContent = pos.coords.latitude.toFixed(5) + ', ' + pos.coords.longitude.toFixed(5);
+          w._asUgps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        }, function () { HB.toast('No GPS fix', 'warn'); });
+      };
+      var ua = w.querySelector('[data-asuadd]');
+      if (ua) ua.onclick = function () {
+        var name = w.querySelector('#as-u-name').value.trim();
+        if (!name) { HB.toast('Name the crossing first', 'warn'); return; }
+        var g = w._asUgps || null;
+        var station = parseFloat(w.querySelector('#as-u-st').value);
+        if (g && st.entryGPS) { var m = G.stationFromLatLng({ plan: planStub().plan, units: s.units }, g); if (m != null) station = m; }
+        var depth = parseFloat(w.querySelector('#as-u-depth').value);
+        if (!isFinite(depth)) { HB.toast('Depth required', 'warn'); return; }
+        if (!isFinite(station)) { HB.toast('Station required (or pin a GPS)', 'warn'); return; }
+        st.utils.push({
+          id: HB.uid(), name: name, type: 'other', station: +station.toFixed(1), depth: depth,
+          crossing: w.querySelector('#as-u-side').value, cover: G.num(w.querySelector('#as-u-clear').value, 1),
+          diameter: 0, note: '', gps: g, radius: 0
+        });
+        st.utils.sort(function (x, z) { return x.station - z.station; });
+        render(w);
+      };
+      var nb = w.querySelector('[data-asnext]');
+      if (nb) nb.onclick = function () { coords(w, 'e'); coords(w, 'x'); st.step++; render(w); };
+      var bb = w.querySelector('[data-asback]');
+      if (bb) bb.onclick = function () { coords(w, 'e'); coords(w, 'x'); st.step--; render(w); };
+      var cb = w.querySelector('[data-ascreate]');
+      if (cb) cb.onclick = function () { create(w); };
+    }
+
+    HB.modal({
+      title: 'Assisted plan',
+      width: '560px',
+      body: '<div id="as-body"></div>',
+      footer: '',
+      onOpen: function (w) { render(w); }
+    });
+  };
 
   HB.store = {
     data: null,

@@ -298,6 +298,49 @@ ok('prelim shows rig row + pitch column + straight rod-1 penetration', () => {
   b.plan.entryAngle = 0;
 });
 
+ok('assisted plan wizard creates a filled bore', () => {
+  const before = HB.store.bores().length;
+  HB.assist();
+  const doc = w.document;
+  const modal = doc.querySelector('#modal-root .modal, #modal-root > *');
+  if (!modal) throw new Error('assist modal did not open');
+  const next = () => { doc.querySelector('[data-asnext]').click(); };
+  if (!doc.querySelector('#as-elat')) {
+    const ab = doc.querySelector('#as-body');
+    throw new Error('no step-1 inputs; as-body=' + (ab ? ab.innerHTML.slice(0, 200) : '(missing)') + '; modals=' + doc.querySelectorAll('#modal-root').length);
+  }
+  // step 1: entry coords + pit
+  doc.querySelector('#as-elat').value = '-33.86';
+  doc.querySelector('#as-elng').value = '151.2';
+  doc.querySelector('#as-epit').value = '3';
+  next();
+  // step 2: exit coords + pit
+  doc.querySelector('#as-xlat').value = '-33.865';
+  doc.querySelector('#as-xlng').value = '151.203';
+  doc.querySelector('#as-xpit').value = '8';
+  next();
+  // step 3: leave angle blank (auto), rod length
+  doc.querySelector('#as-rodlen').value = '10';
+  next();
+  // step 4: sizes, run left to GPS
+  next();
+  // step 5: skip utilities
+  next();
+  // step 6: review + create
+  const review = doc.querySelector('#as-body').textContent;
+  if (review.indexOf('Run (horiz)') < 0) throw new Error('review summary missing');
+  doc.querySelector('[data-ascreate]').click();
+  const after = HB.store.bores();
+  if (after.length !== before + 1) throw new Error('bore not created');
+  const b = after.find(function (x) { return x.name === 'Assisted bore'; });
+  if (!b) throw new Error('created bore not found in store');
+  if (!b.plan.entryGPS || !b.plan.exitGPS) throw new Error('GPS not carried through wizard');
+  if (!(b.plan.horizontalLength > 0)) throw new Error('run not derived from GPS');
+  if (b.plan.entryDepth !== 3 || b.plan.exitDepth !== 8) throw new Error('pit depths lost between steps');
+  if (!(b.plan.entryAngle > 0)) throw new Error('blank angle should auto-fill with recommended');
+  if (b.plan.rodLength !== 10) throw new Error('rod length lost between steps');
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;
