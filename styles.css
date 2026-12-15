@@ -440,6 +440,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .ut-hit { display: inline-block; background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
 .rod-table .row-cross td { background: rgba(242, 153, 74, .12); }
 .rod-table .row-rig td { font-style: italic; opacity: .8; border-top: 1px dashed var(--line, #ccc); }
+.tg-line { stroke: #9b51e0; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.tg-mark { fill: #9b51e0; stroke: #fff; stroke-width: 1; }
 .rig-box { fill: #a6432f; }
 .rig-string { stroke: #a6432f; stroke-width: 2; }
 .stepper { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }

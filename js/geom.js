@@ -19,31 +19,52 @@
 
   // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
   function makeDepthFn(plan) {
-    var L = num(plan.horizontalLength, 0);
+    var L = num(plan.horizontalLength, 0) || 1;
     // The rig sits at ground level angling into the entry pit; the BIT enters
     // the ground at the pit floor, so the curve starts at the pit depth.
     var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var a0 = num(plan.entryAngle, 0) * DEG;
     var a1 = num(plan.exitAngle, 0) * DEG;
+    // Control points: entry, any crossing targets (placed by horizontal
+    // fraction), exit — the curve is laid THROUGH every target so required
+    // depths at creeks/rivers/buildings are honoured by the design.
+    var ts = [0], ds = [d0], i;
+    var tg = (plan.targets || []).slice().sort(function (x, y) { return num(x.horiz, 0) - num(y.horiz, 0); });
+    for (i = 0; i < tg.length; i++) {
+      var tf = num(tg[i].horiz, 0) / L;
+      if (tf <= 0 || tf >= 1) continue;               // the ends own entry/exit
+      if (tf - ts[ts.length - 1] < 0.01) continue;     // too close to previous
+      ts.push(tf); ds.push(num(tg[i].depth, 0));
+    }
+    ts.push(1); ds.push(d1);
+    var n = ts.length;
     // Tangents expressed as d(depth)/d(t). Full-scale entry/exit tangents so
     // rod 1 penetrates a straight tan(entryAngle) × rodLength from the pit
-    // floor (the curve eases into the flat run after that), clamped so the
-    // cubic stays well-behaved (no wild overshoot). Angles of 0 → smooth S.
-    var TANGENT_SCALE = 1;
+    // floor; interior tangents average the neighbouring secants (smooth
+    // lay-through); all clamped so the cubic can't overshoot wildly.
     var delta = d1 - d0;
-    var cap = 3 * Math.abs(delta);
-    var m0 = clampTan(Math.tan(a0) * L * TANGENT_SCALE, delta, cap);
-    var m1 = clampTan(Math.tan(a1) * L * TANGENT_SCALE, delta, cap);
+    var cap = 3 * Math.abs(delta) || 1;
+    var ms = new Array(n);
+    ms[0] = clampTan(Math.tan(a0) * L, delta, cap);
+    ms[n - 1] = clampTan(Math.tan(a1) * L, delta, cap);
+    for (i = 1; i < n - 1; i++) {
+      var s1 = (ds[i] - ds[i - 1]) / (ts[i] - ts[i - 1]);
+      var s2 = (ds[i + 1] - ds[i]) / (ts[i + 1] - ts[i]);
+      ms[i] = clampTan((s1 + s2) / 2, ds[i + 1] - ds[i - 1], 3 * Math.abs(ds[i + 1] - ds[i - 1]) || 1);
+    }
     return function (t) {
       if (t <= 0) return d0;
       if (t >= 1) return d1;
-      var t2 = t * t, t3 = t2 * t;
-      var h00 = 2 * t3 - 3 * t2 + 1;
-      var h10 = t3 - 2 * t2 + t;
-      var h01 = -2 * t3 + 3 * t2;
-      var h11 = t3 - t2;
-      return h00 * d0 + h10 * m0 + h01 * d1 + h11 * m1;
+      var k = 1;
+      while (k < n - 1 && ts[k] < t) k++;
+      var u = (t - ts[k - 1]) / (ts[k] - ts[k - 1] || 1);
+      var u2 = u * u, u3 = u2 * u;
+      var h00 = 2 * u3 - 3 * u2 + 1;
+      var h10 = u3 - 2 * u2 + u;
+      var h01 = -2 * u3 + 3 * u2;
+      var h11 = u3 - u2;
+      return h00 * ds[k - 1] + h10 * ms[k - 1] + h01 * ds[k] + h11 * ms[k];
     };
   }
 
@@ -374,11 +395,13 @@
   }
 
   // Inverse of stationToHorizontal: along-hole station for a horizontal run.
+  // Uses the cumulative arc table at the same curve fraction so the
+  // horizontal↔along-hole round trip is exact (targets land on their rod).
   function stationFromHorizontal(plan, horiz) {
     var L = num(plan.horizontalLength, 0);
     if (L <= 0) return 0;
     var t = Math.max(0, Math.min(num(horiz, 0) / L, 1));
-    return t * arcTable(plan)[SAMPLES];
+    return arcTable(plan)[Math.round(t * SAMPLES)];
   }
 
   // Along-hole station of a GPS point (auto-measured distance from entry).

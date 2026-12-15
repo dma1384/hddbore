@@ -128,6 +128,7 @@
         b._inchUt = true;
         changed = true;
       }
+      if (!b.plan.targets) { b.plan.targets = []; changed = true; }
       if (b._inchDia) return;
       var conv = function (v) {
         v = G.num(v, 0);
@@ -435,6 +436,7 @@
       },
       rods: [],
       utilities: [],
+      targets: [],
       reaming: [],
       mud: [],
       notes: '',

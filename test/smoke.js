@@ -387,6 +387,18 @@ ok('811 / One Call ticket flows to header and report', () => {
   b.ticket = '';
 });
 
+ok('crossing targets shape the design curve', () => {
+  const b = HB.store.getBore(bore.id);
+  const L = G.num(b.plan.horizontalLength, 0);
+  b.plan.targets = [{ id: 't1', name: 'Creek', type: 'creek', horiz: L / 2, depth: 12 }];
+  const mid = G.plannedDepthAtStation(b.plan, G.stationFromHorizontal(b.plan, L / 2));
+  if (Math.abs(mid - 12) > 0.01) throw new Error('design misses target depth: ' + mid);
+  // entry/exit ends must stay put
+  if (Math.abs(G.makeDepthFn(b.plan)(0) - G.num(b.plan.entryDepth, 0)) > 1e-6) throw new Error('entry moved');
+  if (Math.abs(G.makeDepthFn(b.plan)(1) - G.num(b.plan.exitDepth, 0)) > 1e-6) throw new Error('exit moved');
+  b.plan.targets = [];
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

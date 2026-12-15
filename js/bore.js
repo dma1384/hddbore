@@ -224,13 +224,37 @@
         '</div>' +
 
         '<div class="panel span2">' +
+          '<h3 class="panel-title">Crossing targets \u2014 creeks, rivers, buildings\u2026</h3>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Name</span><input class="input" id="tg-name" placeholder="e.g. Smiths Creek"></label>' +
+            '<label class="field"><span>Type</span><select class="input" id="tg-type">' +
+              '<option value="creek">Creek</option><option value="river">River</option>' +
+              '<option value="building">Building</option><option value="road">Road / rail</option>' +
+              '<option value="other">Other</option>' +
+            '</select></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Required depth at crossing (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-depth" type="number" step="0.1" placeholder="min bore depth here"></label>' +
+            '<label class="field"><span>Distance from entry (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-horiz" type="number" step="0.5"></label>' +
+          '</div>' +
+          '<div class="gps-row">' +
+            '<div class="gps-cell"><b>Position</b><div class="gps-val small" id="tg-gpsval">not set \u2014 enter distance</div></div>' +
+            '<button class="btn small" id="tg-gps">Use my location</button>' +
+          '</div>' +
+          '<button class="btn primary" id="tg-add">+ Add target</button>' +
+          '<div id="tg-list"></div>' +
+          '<p class="hint">The design curve is laid <b>through</b> every target: the bore passes exactly the required depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
+        '</div>' +
+
+        '<div class="panel span2">' +
           '<h3 class="panel-title">Design profile <span class="pill" id="plan-badge"></span></h3>' +
           '<div id="plan-summary" class="summary-strip"></div>' +
           '<div id="plan-profile" class="profile-host"></div>' +
         '</div>' +
 
         '<div class="panel span2">' +
-          '<h3 class="panel-title">Preliminary rod schedule <span class="pill" id="sched-badge"></span></h3>' +
+          '<h3 class="panel-title">Preliminary rod schedule <span class="pill" id="sched-badge"></span>' +
+          '<button class="btn ghost small" id="plan-apply-ang" style="margin-left:auto">Apply recommended angles</button></h3>' +
           '<div id="rod-schedule"></div>' +
         '</div>' +
       '</div>';
@@ -291,7 +315,71 @@
       HB.store.updateBore(b); HB.renderTab(b, 'plan');
     });
 
+    // crossing targets
+    var tgGps = null;
+    HB.$('#tg-gps').onclick = function () {
+      if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        tgGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
+        var h = G.horizontalOfLatLng(b, tgGps);
+        HB.$('#tg-gpsval').textContent = tgGps.lat.toFixed(6) + ', ' + tgGps.lng.toFixed(6) + ' \u00B1' + tgGps.acc + ' m' +
+          (h != null ? '  \u00B7  ' + HB.fmt.len(h, b.units, 1) + ' from entry' : '');
+        if (h != null) HB.$('#tg-horiz').value = h.toFixed(1);
+        HB.toast(h != null ? 'Target position set \u2014 distance from entry filled' : 'Position set \u2014 entry GPS missing, enter distance manually', h != null ? 'ok' : 'warn');
+      }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
+    };
+    HB.$('#tg-add').onclick = function () {
+      var name = HB.$('#tg-name').value.trim();
+      var depth = parseFloat(HB.$('#tg-depth').value);
+      var horiz = parseFloat(HB.$('#tg-horiz').value);
+      if (!name) { HB.toast('Name the target first', 'warn'); return; }
+      if (!isFinite(depth) || !isFinite(horiz)) { HB.toast('Required depth and distance required (or pin a GPS)', 'warn'); return; }
+      if (!b.plan.targets) b.plan.targets = [];
+      b.plan.targets.push({ id: HB.uid(), name: name, type: HB.$('#tg-type').value, depth: depth, horiz: horiz, gps: tgGps, note: '' });
+      b.plan.targets.sort(function (x, y) { return x.horiz - y.horiz; });
+      HB.store.updateBore(b);
+      HB.$('#tg-name').value = ''; HB.$('#tg-depth').value = ''; HB.$('#tg-horiz').value = '';
+      tgGps = null; HB.$('#tg-gpsval').textContent = 'not set \u2014 enter distance';
+      HB.toast('Target added \u2014 design curve re-laid through it');
+      refreshPlanDerived(b);
+    };
+    HB.on(body, 'click', '[data-tg-del]', function (e, t) {
+      b.plan.targets = (b.plan.targets || []).filter(function (x) { return x.id !== t.dataset.tgDel; });
+      HB.store.updateBore(b);
+      refreshPlanDerived(b);
+    });
+    HB.$('#plan-apply-ang').onclick = function () {
+      var sp = G.startPlan(b);
+      b.plan.entryAngle = +sp.recAngle.toFixed(2);
+      b.plan.exitAngle = +(-sp.recAngle).toFixed(2);
+      b.plan._anglesTouched = true;
+      HB.store.updateBore(b);
+      refreshPlanDerived(b);
+      HB.toast('Applied recommended angles: ' + HB.fmt.num(sp.recAngle, 1) + '\u00B0 (' + HB.fmt.pct(sp.recGrade, 1) + ')');
+    };
+
     refreshPlanDerived(b);
+  }
+
+  function renderTargetList(b, host) {
+    if (!host) return;
+    var tg = b.plan.targets || [];
+    if (!tg.length) { host.innerHTML = '<p class="muted small">No crossing targets yet.</p>'; return; }
+    host.innerHTML = '<div class="ut-list" style="margin-top:8px">' + tg.map(function (x) {
+      var st = G.stationFromHorizontal(b.plan, x.horiz);
+      var planned = G.plannedDepthAtStation(b.plan, st);
+      var maxB = G.num(b.plan.maxRodBend, 0);
+      var rod = Math.max(1, Math.ceil(st / G.rodLength(b)));
+      var row = G.computeRods(b)[rod - 1];
+      var over = maxB > 0 && row && row.planGrade != null && Math.abs(row.planGrade) > maxB;
+      return '<div class="ut-item"><div class="ut-main">' +
+        '<div class="ut-name">' + HB.esc(x.name) + ' <span class="ut-type">' + HB.esc(x.type) + '</span></div>' +
+        '<div class="ut-sub">' + HB.fmt.len(x.horiz, b.units, 1) + ' from entry \u00B7 required ' + HB.fmt.len(x.depth, b.units, 2) +
+        ' \u00B7 design ' + HB.fmt.len(planned, b.units, 2) + ' at rod ' + rod +
+        (over ? ' \u00B7 <b style="color:#eb5757">\u26A0 pitch over max bend</b>' : '') +
+        (x.gps ? ' \u00B7 \uD83D\uDCCD' : '') + '</div></div>' +
+        '<div class="ut-act"><button class="icon-btn danger-text" data-tg-del="' + x.id + '" title="Delete">\u2715</button></div></div>';
+    }).join('') + '</div>';
   }
 
   function planNum(label, field, b, step, unitLabel) {
@@ -332,6 +420,7 @@
       sumItem('Exit cover', HB.fmt.len(b.plan.exitDepth, b.units, 2)) +
       sumItem('Rod length', HB.fmt.len(b.plan.rodLength, b.units, 2));
     HB.viz.profile(prof, b, { interactive: true });
+    renderTargetList(b, HB.$('#tg-list'));
     renderRodSchedule(b, HB.$('#rod-schedule'));
   }
 
@@ -386,6 +475,13 @@
     if (cp.crossRods.length) cpBits.push('utility crossings at rod' + (cp.crossRods.length === 1 ? '' : 's') + ' ' + cp.crossRods.join(', '));
     if (cp.maxDepthRod) cpBits.push('deepest at rod ' + cp.maxDepthRod);
     if (cpBits.length) check += '<div class="hint" style="margin:6px 0 0">Control points: ' + cpBits.join(' \u00B7 ') + '.</div>';
+    var maxBend2 = G.num(b.plan.maxRodBend, 0);
+    var overRods = rowsAll.filter(function (r) { return maxBend2 > 0 && r.planGrade != null && Math.abs(r.planGrade) > maxBend2; });
+    if (overRods.length) {
+      check += '<div class="bend-warn">\u26A0 Rod' + (overRods.length === 1 ? '' : 's') + ' ' +
+        overRods.map(function (r) { return r.n; }).join(', ') + ' exceed max rod bend (' + HB.fmt.pct(maxBend2, 1) +
+        ') on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
+    }
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
@@ -1368,6 +1464,11 @@
         kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
         kv('Product', HB.esc(b.plan.product || '\u2014')) +
         kv('811 / One Call ticket', HB.esc(b.ticket || '\u2014')) +
+        (b.plan.targets || []).map(function (tg) {
+          var st = G.stationFromHorizontal(b.plan, tg.horiz);
+          return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 req ' + HB.fmt.len(tg.depth, u, 2) +
+            ' \u00B7 design ' + HB.fmt.len(G.plannedDepthAtStation(b.plan, st), u, 2));
+        }).join('') +
       '</div>' +
       ((b.plan.entryGPS || b.plan.exitGPS)
         ? '<div class="rp-gps">GPS &mdash; entry: ' +
