@@ -1,0 +1,323 @@
+/* ============================================================
+   HDD Bore — geometry / calculation core (pure, no DOM)
+   ============================================================
+   Conventions
+   - depth  : metres (or ft) BELOW GROUND SURFACE, positive down
+   - angle  : degrees, positive = drilling DOWNWARD
+              (entry angle +, exit angle - for a typical S-curve)
+   - station: distance ALONG the hole from the entry point
+              (rod n ends at station = n * rodLength)
+   - Rod "%"     = bore completion at that rod  (station / along-hole length)
+   - Depth "%"   = how far down the bore is vs the target exit depth
+   ============================================================ */
+(function (root) {
+  'use strict';
+
+  var DEG = Math.PI / 180;
+
+  /* ---------- hermite S-curve depth profile ---------- */
+
+  // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
+  function makeDepthFn(plan) {
+    var L = num(plan.horizontalLength, 0);
+    var d0 = num(plan.entryDepth, 0);
+    var d1 = num(plan.exitDepth, 0);
+    var a0 = num(plan.entryAngle, 0) * DEG;
+    var a1 = num(plan.exitAngle, 0) * DEG;
+    // Tangents expressed as d(depth)/d(t). The entry/exit curves occupy a
+    // fraction of the run (TANGENT_SCALE) and are clamped so the cubic stays
+    // well-behaved (no wild overshoot). Angles of 0 → a clean smooth S-curve.
+    var TANGENT_SCALE = 0.5;
+    var delta = d1 - d0;
+    var cap = 3 * Math.abs(delta);
+    var m0 = clampTan(Math.tan(a0) * L * TANGENT_SCALE, delta, cap);
+    var m1 = clampTan(Math.tan(a1) * L * TANGENT_SCALE, delta, cap);
+    return function (t) {
+      if (t <= 0) return d0;
+      if (t >= 1) return d1;
+      var t2 = t * t, t3 = t2 * t;
+      var h00 = 2 * t3 - 3 * t2 + 1;
+      var h10 = t3 - 2 * t2 + t;
+      var h01 = -2 * t3 + 3 * t2;
+      var h11 = t3 - t2;
+      return h00 * d0 + h10 * m0 + h01 * d1 + h11 * m1;
+    };
+  }
+
+  function clampTan(m, delta, cap) {
+    if (cap <= 0) return 0;
+    // keep the tangent from blowing the curve past its endpoints
+    if (Math.abs(m) > cap) m = Math.sign(m) * cap;
+    return m;
+  }
+
+  // Deepest point of the design profile (useful sanity check).
+  function maxDepth(plan) {
+    var f = makeDepthFn(plan);
+    var m = -Infinity;
+    for (var i = 0; i <= 200; i++) m = Math.max(m, f(i / 200));
+    return m;
+  }
+
+  var SAMPLES = 480;
+
+  // Cumulative arc-length table for a bore plan.
+  function arcTable(plan) {
+    var f = makeDepthFn(plan);
+    var L = num(plan.horizontalLength, 0);
+    var cum = new Float64Array(SAMPLES + 1);
+    var prevX = 0, prevD = f(0);
+    for (var i = 1; i <= SAMPLES; i++) {
+      var t = i / SAMPLES;
+      var x = t * L;
+      var d = f(t);
+      cum[i] = cum[i - 1] + Math.hypot(x - prevX, d - prevD);
+      prevX = x; prevD = d;
+    }
+    return cum;
+  }
+
+  // Total length measured ALONG the curved hole.
+  function alongHoleLength(plan) {
+    var c = arcTable(plan);
+    return c[SAMPLES];
+  }
+
+  // Map an along-hole station back to the curve parameter t.
+  function stationToT(plan, cum, station) {
+    if (cum[SAMPLES] <= 0) return 0;
+    var s = Math.max(0, Math.min(station, cum[SAMPLES]));
+    // binary search
+    var lo = 0, hi = SAMPLES;
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1;
+      if (cum[mid] < s) lo = mid + 1; else hi = mid;
+    }
+    var i = Math.max(1, lo);
+    var c0 = cum[i - 1], c1 = cum[i];
+    var frac = c1 === c0 ? 0 : (s - c0) / (c1 - c0);
+    return (i - 1 + frac) / SAMPLES;
+  }
+
+  // Planned (design) depth at a given along-hole station.
+  function plannedDepthAtStation(plan, station) {
+    var cum = arcTable(plan);
+    var t = stationToT(plan, cum, station);
+    return makeDepthFn(plan)(t);
+  }
+
+  // Horizontal distance (not along-hole) for a station — used to place
+  // rod / utility markers on the plan-view map.
+  function stationToHorizontal(plan, station) {
+    var cum = arcTable(plan);
+    var t = stationToT(plan, cum, station);
+    return t * num(plan.horizontalLength, 0);
+  }
+
+  // Sampled planned profile for drawing.
+  function plannedProfile(plan, samples) {
+    samples = samples || 160;
+    var f = makeDepthFn(plan);
+    var L = num(plan.horizontalLength, 0);
+    var cum = arcTable(plan);
+    var total = cum[SAMPLES];
+    var out = [];
+    for (var i = 0; i <= samples; i++) {
+      var station = (i / samples) * total;
+      out.push({ station: station, depth: f(i / samples) });
+    }
+    return out;
+  }
+
+  /* ---------- actual (logged) path ---------- */
+
+  // Entry point + every logged rod, as {station, depth, rod}.
+  function actualProfile(bore) {
+    var pts = [{ station: 0, depth: num(bore.plan.entryDepth, 0), rod: 0 }];
+    var rl = rodLength(bore);
+    (bore.rods || []).forEach(function (r) {
+      pts.push({ station: r.n * rl, depth: num(r.depth, 0), rod: r.n });
+    });
+    pts.sort(function (a, b) { return a.station - b.station; });
+    return pts;
+  }
+
+  // Depth of the bore at any station: follows logged rods where available,
+  // falls back to the design curve elsewhere.
+  function boreDepthAtStation(bore, station) {
+    var pts = actualProfile(bore);
+    if (pts.length < 2) return plannedDepthAtStation(bore.plan, station);
+    if (station <= pts[0].station) return pts[0].depth;
+    // beyond the drill head the un-drilled ground follows the design curve
+    if (station >= pts[pts.length - 1].station) {
+      var last = pts[pts.length - 1];
+      if (last.rod === 0) return last.depth;   // nothing logged yet
+      // smooth the hand-off from the last measured reading into the design
+      var planned = plannedDepthAtStation(bore.plan, station);
+      var blendLen = Math.max(rodLength(bore), 0.0001) * 2;
+      var w = Math.min((station - last.station) / blendLen, 1);
+      return last.depth + (planned - last.depth) * w;
+    }
+    for (var i = 1; i < pts.length; i++) {
+      if (station <= pts[i].station) {
+        var a = pts[i - 1], b = pts[i];
+        var span = b.station - a.station || 1;
+        var f = (station - a.station) / span;
+        return a.depth + (b.depth - a.depth) * f;
+      }
+    }
+    return pts[pts.length - 1].depth;
+  }
+
+  function hasActuals(bore) { return (bore.rods || []).length > 0; }
+
+  /* ---------- rod calculations ---------- */
+
+  function rodLength(bore) { return Math.max(num(bore.plan && bore.plan.rodLength, 0), 0.0001); }
+
+  // Full per-rod table used by the Rod Log view.
+  function computeRods(bore) {
+    var rl = rodLength(bore);
+    var total = alongHoleLength(bore.plan);
+    var logged = {};
+    (bore.rods || []).forEach(function (r) { logged[r.n] = r; });
+    var maxN = Math.max(
+      Math.ceil((total || 0) / rl),
+      (bore.rods || []).reduce(function (m, r) { return Math.max(m, r.n); }, 0)
+    );
+    var rows = [];
+    var prevDepth = num(bore.plan.entryDepth, 0);
+    var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
+    var maxBend = num(bore.plan.maxRodBend, 0);
+    for (var n = 1; n <= maxN; n++) {
+      var station = n * rl;
+      var rec = logged[n] || null;
+      var planned = plannedDepthAtStation(bore.plan, station);
+      var grade = rec ? ((num(rec.depth, 0) - prevDepth) / rl) * 100 : null;
+      var row = {
+        n: n,
+        station: station,
+        planned: planned,
+        logged: rec,
+        depth: rec ? num(rec.depth, 0) : null,
+        variance: rec ? num(rec.depth, 0) - planned : null,
+        // inclination of THIS rod vs the previous rod / entry
+        inclination: rec ? Math.atan2(num(rec.depth, 0) - prevDepth, rl) / DEG : null,
+        grade: grade,
+        bendPct: grade == null ? null : Math.abs(grade),
+        bendOk: (maxBend > 0 && grade != null) ? Math.abs(grade) <= maxBend : true,
+        borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
+        depthPct: (Math.abs(num(rec ? rec.depth : 0, 0)) / target) * 100,
+        done: !!rec
+      };
+      rows.push(row);
+      if (rec) prevDepth = num(rec.depth, 0);
+    }
+    return rows;
+  }
+
+  // Progress summary for the whole bore.
+  function progress(bore) {
+    var total = alongHoleLength(bore.plan);
+    var rods = bore.rods || [];
+    var lastStation = rods.length ? Math.max.apply(null, rods.map(function (r) { return r.n; })) * rodLength(bore) : 0;
+    var pct = total > 0 ? Math.min((lastStation / total) * 100, 100) : 0;
+    return {
+      alongHole: total,
+      horizontal: num(bore.plan.horizontalLength, 0),
+      rodCount: rods.length,
+      plannedRods: Math.ceil((total || 0) / rodLength(bore)),
+      lastStation: lastStation,
+      remaining: Math.max(total - lastStation, 0),
+      pct: pct
+    };
+  }
+
+  /* ---------- utilities ---------- */
+
+  // pipe / reamer / utility diameters are stored in INCHES.
+  // convert an inch value into the bore's length unit (m or ft).
+  function inchTo(units, inches) { return inches * (units === 'ft' ? 0.0833333 : 0.0254); }
+
+  function utilityCover(bore, u) {
+    var units = bore.units || 'm';
+    var U = num(u.depth, 0);                              // utility depth
+    var D = boreDepthAtStation(bore, num(u.station, 0));  // actual bore depth here
+    var pipeR = inchTo(units, num(bore.plan.pipeDiameter, 0)) / 2;
+    var crossing = u.crossing === 'over' ? 'over' : 'under';
+    var cover = num(u.cover, 0);                          // soil gap between bore & utility
+    // the bore depth this crossing decision requires
+    var requiredBoreDepth = crossing === 'over' ? U - cover : U + cover;
+    // actual vertical gap on the chosen side (positive = bore is on the correct side)
+    var gap = crossing === 'over' ? U - D : D - U;
+    var clearance = gap - pipeR;
+    var status = 'ok';
+    if (clearance < 0) status = 'clash';
+    else if ((crossing === 'under' && D < U) || (crossing === 'over' && D > U)) status = 'wrong-way';
+    else if (clearance < 0.3) status = 'low';
+    return {
+      boreDepth: D, utilityDepth: U, requiredBoreDepth: requiredBoreDepth,
+      cover: cover, gap: gap, clearance: clearance, crossing: crossing, status: status
+    };
+  }
+
+  /* ---------- map helpers ---------- */
+
+  function haversine(a, b) {
+    if (!a || !b) return null;
+    var R = 6371000;
+    var la1 = a.lat * DEG, la2 = b.lat * DEG;
+    var dLa = (b.lat - a.lat) * DEG;
+    var dLo = (b.lng - a.lng) * DEG;
+    var h = Math.sin(dLa / 2) * Math.sin(dLa / 2) +
+            Math.cos(la1) * Math.cos(la2) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+
+  function midpoint(a, b) {
+    if (!a || !b) return null;
+    return { lat: (a.lat + b.lat) / 2, lng: (a.lng + b.lng) / 2 };
+  }
+
+  // Plan-view (lat/lng) position of a station along the entry→exit line.
+  function stationToLatLng(bore, station) {
+    var e = bore.plan.entryGPS, x = bore.plan.exitGPS;
+    if (!e || !x) return null;
+    var L = num(bore.plan.horizontalLength, 0) || 1;
+    var f = Math.max(0, Math.min(stationToHorizontal(bore.plan, station) / L, 1));
+    return { lat: e.lat + (x.lat - e.lat) * f, lng: e.lng + (x.lng - e.lng) * f };
+  }
+
+  /* ---------- misc ---------- */
+
+  function num(v, d) {
+    var n = typeof v === 'number' ? v : parseFloat(v);
+    return isFinite(n) ? n : d;
+  }
+
+  var G = {
+    makeDepthFn: makeDepthFn,
+    alongHoleLength: alongHoleLength,
+    plannedDepthAtStation: plannedDepthAtStation,
+    plannedProfile: plannedProfile,
+    maxDepth: maxDepth,
+    actualProfile: actualProfile,
+    boreDepthAtStation: boreDepthAtStation,
+    hasActuals: hasActuals,
+    computeRods: computeRods,
+    progress: progress,
+    utilityCover: utilityCover,
+    inchTo: inchTo,
+    rodLength: rodLength,
+    stationToHorizontal: stationToHorizontal,
+    stationToLatLng: stationToLatLng,
+    haversine: haversine,
+    midpoint: midpoint,
+    num: num,
+    DEG: DEG
+  };
+
+  root.HB = root.HB || {};
+  root.HB.geom = G;
+  if (typeof module !== 'undefined' && module.exports) module.exports = G;
+})(typeof window !== 'undefined' ? window : globalThis);

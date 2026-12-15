@@ -1,0 +1,1239 @@
+/* ============================================================
+   HDD Bore — bore detail: header, tabs, plan, rod log, utilities
+   ============================================================ */
+(function (root) {
+  'use strict';
+  var HB = root.HB = root.HB || {};
+  var G = HB.geom;
+
+  /* ---------------- bore shell + tabs ---------------- */
+
+  HB.renderBore = function (bore, params) {
+    params = params || {};
+    var tab = params.tab || 'plan';
+    HB._boreId = bore.id;
+    var u = bore.units;
+
+    var view = HB.$('#view');
+    view.innerHTML = '' +
+      '<section class="bore-view" data-id="' + bore.id + '">' +
+        boreHeader(bore) +
+        tabBar(bore, tab) +
+        '<div id="tab-body"></div>' +
+      '</section>';
+
+    wireHeader(bore);
+    renderTab(bore, tab);
+    document.title = bore.name + ' — HDD Bore';
+  };
+
+  function boreHeader(b) {
+    var st = HB.STATUS[b.status] || HB.STATUS.planned;
+    var p = G.progress(b);
+    return '' +
+      '<header class="bore-head">' +
+        '<div class="bh-row1">' +
+          '<button class="icon-btn" data-back title="Back">\u2190</button>' +
+          '<input class="bh-name" data-bname value="' + HB.esc(b.name) + '" aria-label="Bore name">' +
+          '<span class="badge" style="--c:' + st.color + '">' + st.label + '</span>' +
+          '<span class="bh-spacer"></span>' +
+          '<button class="icon-btn" data-pdf title="Export PDF">\uD83D\uDDA8</button>' +
+          '<button class="icon-btn" data-csv title="Export CSV">\u2B07</button>' +
+          '<button class="icon-btn" data-bsettings title="Bore options">\u2699</button>' +
+        '</div>' +
+        '<div class="bh-row2">' +
+          '<span class="bh-meta">\uD83D\uDCCD ' + (b.site ? HB.esc(b.site) : '<i>no site</i>') + '</span>' +
+          '<span class="bh-meta">\uD83D\uDCC5 ' + HB.fmt.date(b.date) + '</span>' +
+          (b.rig ? '<span class="bh-meta">\uD83D\uDE9C ' + HB.esc(b.rig) + '</span>' : '') +
+          (b.operator ? '<span class="bh-meta">\uD83D\uDC64 ' + HB.esc(b.operator) + '</span>' : '') +
+        '</div>' +
+        '<div class="bh-progress">' +
+          '<div class="progress big"><div class="progress-bar" style="width:' + p.pct + '%"></div></div>' +
+          '<div class="bh-progress-txt">' +
+            '<b>' + HB.fmt.pct(p.pct) + '</b> &middot; ' + p.rodCount + '/' + p.plannedRods + ' rods &middot; ' +
+            HB.fmt.len(p.lastStation, b.units, 0) + ' of ' + HB.fmt.len(p.alongHole, b.units, 0) + ' hole' +
+            (p.remaining > 0.01 ? ' &middot; <span class="muted">' + HB.fmt.len(p.remaining, b.units, 0) + ' to go</span>' : '') +
+          '</div>' +
+        '</div>' +
+      '</header>';
+  }
+
+  function tabBar(b, active) {
+    var tabs = [
+      ['plan', 'Plan', '\uD83D\uDCD0'],
+      ['log', 'Rod Log', '\uD83D\uDCDD'],
+      ['reaming', 'Reaming', '\uD83D\uDD04'],
+      ['mud', 'Mud', '\uD83D\uDCA7'],
+      ['utilities', 'Utilities', '\uD83D\uDD30'],
+      ['map', 'Map', '\uD83D\uDDFA\uFE0F'],
+      ['photos', 'Photos', '\uD83D\uDCF8']
+    ];
+    return '<nav class="tabbar">' + tabs.map(function (t) {
+      return '<button class="tab' + (active === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' +
+        '<span class="tab-ico">' + t[2] + '</span>' + t[1] + '</button>';
+    }).join('') + '</nav>';
+  }
+
+  function wireHeader(b) {
+    var sec = HB.$('.bore-view');
+    HB.on(sec, 'click', '[data-back]', function () { history.back(); });
+    HB.on(sec, 'click', '[data-tab]', function (e, t) {
+      HB.go('#/bore/' + b.id + '?tab=' + t.dataset.tab);
+    });
+    HB.on(sec, 'click', '[data-pdf]', function () { HB.printBore(b); });
+    HB.on(sec, 'click', '[data-csv]', function () { HB.exportCSV(b); });
+    HB.on(sec, 'click', '[data-bsettings]', function () { boreOptions(b); });
+    var nameInput = sec.querySelector('[data-bname]');
+    nameInput.addEventListener('change', function () {
+      b.name = nameInput.value.trim() || 'Untitled bore';
+      HB.store.updateBore(b);
+      HB.toast('Renamed');
+    });
+    nameInput.addEventListener('keydown', function (e) { if (e.key === 'Enter') nameInput.blur(); });
+  }
+
+  function boreOptions(b) {
+    HB.modal({
+      title: 'Bore options',
+      body: '' +
+        '<label class="field"><span>Status</span><select class="input" id="bo-status">' +
+          Object.keys(HB.STATUS).map(function (k) {
+            return '<option value="' + k + '"' + (b.status === k ? ' selected' : '') + '>' + HB.STATUS[k].label + '</option>';
+          }).join('') +
+        '</select></label>' +
+        '<div class="grid2">' +
+          '<label class="field"><span>Customer</span><input class="input" id="bo-cust" value="' + HB.esc(b.customer) + '"></label>' +
+          '<label class="field"><span>Site</span><input class="input" id="bo-site" value="' + HB.esc(b.site) + '"></label>' +
+        '</div>' +
+        '<div class="grid2">' +
+          '<label class="field"><span>Rig</span><input class="input" id="bo-rig" value="' + HB.esc(b.rig) + '"></label>' +
+          '<label class="field"><span>Operator</span><input class="input" id="bo-op" value="' + HB.esc(b.operator) + '"></label>' +
+        '</div>' +
+        '<label class="field"><span>Date</span><input class="input" id="bo-date" type="date" value="' + HB.esc(b.date) + '"></label>' +
+        '<label class="field"><span>Units</span><select class="input" id="bo-units">' +
+          '<option value="m"' + (b.units === 'm' ? ' selected' : '') + '>Metres</option>' +
+          '<option value="ft"' + (b.units === 'ft' ? ' selected' : '') + '>Feet</option>' +
+        '</select></label>' +
+        '<label class="field"><span>Notes</span><textarea class="input" id="bo-notes" rows="4">' + HB.esc(b.notes) + '</textarea></label>' +
+        '<hr><div class="row-btns"><button class="btn ghost danger-text" id="bo-del">Delete this bore</button></div>',
+      footer: '<button class="btn primary" data-close>Done</button>',
+      onOpen: function (w) {
+        function save() {
+          b.status = w.querySelector('#bo-status').value;
+          b.customer = w.querySelector('#bo-cust').value.trim();
+          b.site = w.querySelector('#bo-site').value.trim();
+          b.rig = w.querySelector('#bo-rig').value.trim();
+          b.operator = w.querySelector('#bo-op').value.trim();
+          b.date = w.querySelector('#bo-date').value;
+          b.units = w.querySelector('#bo-units').value;
+          b.notes = w.querySelector('#bo-notes').value;
+          HB.store.updateBore(b);
+        }
+        w.querySelectorAll('input,select,textarea').forEach(function (el) {
+          el.addEventListener('change', function () { save(); });
+        });
+        w.querySelector('#bo-del').onclick = function () {
+          HB.ask('Delete bore', 'Delete "' + b.name + '"?').then(function (y) {
+            if (y) { HB.closeModal(); HB.store.removeBore(b.id); HB.go('#/'); }
+          });
+        };
+      }
+    });
+  }
+
+  function renderTab(b, tab) {
+    // fresh #tab-body each time so delegated listeners never accumulate
+    var old = HB.$('#tab-body');
+    var body = document.createElement('div');
+    body.id = 'tab-body';
+    if (old && old.parentNode) old.parentNode.replaceChild(body, old);
+    else (HB.$('.bore-view') || document.body).appendChild(body);
+    if (tab === 'plan') renderPlan(b, body);
+    else if (tab === 'log') renderLog(b, body);
+    else if (tab === 'reaming') renderReaming(b, body);
+    else if (tab === 'mud') renderMud(b, body);
+    else if (tab === 'utilities') renderUtilities(b, body);
+    else if (tab === 'map') renderMapTab(b, body);
+    else if (tab === 'photos') renderPhotos(b, body);
+  }
+  HB.renderTab = renderTab;
+
+  /* ---------------- PLAN tab ---------------- */
+
+  function renderPlan(b, body) {
+    var u = b.units;
+    body.innerHTML = '' +
+      '<div class="tab-grid">' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Bore plan</h3>' +
+          '<div class="grid2">' +
+            planNum('Rod length', 'rodLength', b, 0.01) +
+            planNum('Run length (horizontal)', 'horizontalLength', b, 1) +
+          '</div>' +
+          '<div class="grid2">' +
+            planNum('Entry depth (cover)', 'entryDepth', b, 0.1) +
+            planNum('Exit depth (cover)', 'exitDepth', b, 0.1) +
+          '</div>' +
+          '<div class="grid2">' +
+            planNum('Entry angle \u00B0 (down +)', 'entryAngle', b, 1) +
+            planNum('Exit angle \u00B0 (down +)', 'exitAngle', b, 1) +
+          '</div>' +
+          '<div class="grid2">' +
+            planNum('Product / pipe \u2300', 'pipeDiameter', b, 0.25, 'in') +
+            planNum('Reamer \u2300', 'reamerDiameter', b, 0.25, 'in') +
+          '</div>' +
+          '<div class="grid2">' +
+            planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
+            planText('Product / pipe spec', 'product', b) +
+          '</div>' +
+          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). Angles optional; 0 = smooth S-curve.</p>' +
+        '</div>' +
+
+        '<div class="panel">' +
+          '<h3 class="panel-title">GPS positions</h3>' +
+          '<div class="gps-row">' +
+            '<div class="gps-cell"><b>Entry</b><div id="gps-entry" class="gps-val">' + gpsText(b.plan.entryGPS) + '</div></div>' +
+            '<button class="btn small" data-gps="entry">Use my location</button>' +
+          '</div>' +
+          '<div class="gps-row">' +
+            '<div class="gps-cell"><b>Exit</b><div id="gps-exit" class="gps-val">' + gpsText(b.plan.exitGPS) + '</div></div>' +
+            '<button class="btn small" data-gps="exit">Use my location</button>' +
+          '</div>' +
+          '<div class="row-btns">' +
+            '<button class="btn ghost small" data-measure>\uD83D\uDCD0 Measure run from GPS</button>' +
+            '<button class="btn ghost small" data-cleargps>Clear GPS</button>' +
+          '</div>' +
+          '<p class="hint">Stand at the entry (or exit) point and tap &ldquo;Use my location&rdquo;. Then &ldquo;Measure run&rdquo; fills the run length from the two GPS points.</p>' +
+        '</div>' +
+
+        '<div class="panel span2">' +
+          '<h3 class="panel-title">Design profile <span class="pill" id="plan-badge"></span></h3>' +
+          '<div id="plan-summary" class="summary-strip"></div>' +
+          '<div id="plan-profile" class="profile-host"></div>' +
+        '</div>' +
+      '</div>';
+
+    // wire plan fields — save in place, refresh summary + profile only
+    HB.$$('#tab-body [data-plan]').forEach(function (inp) {
+      inp.addEventListener('change', function () {
+        var f = inp.dataset.plan;
+        b.plan[f] = f === 'product' ? inp.value : G.num(inp.value, b.plan[f] || 0);
+        HB.store.updateBore(b);
+        refreshPlanDerived(b);
+      });
+    });
+
+    HB.on(body, 'click', '[data-gps]', function (e, t) { grabGPS(b, t.dataset.gps); });
+    HB.on(body, 'click', '[data-measure]', function () {
+      if (b.plan.entryGPS && b.plan.exitGPS) {
+        var m = G.haversine(b.plan.entryGPS, b.plan.exitGPS);
+        b.plan.horizontalLength = +HB.dist(m, b.units).toFixed(1);
+        HB.store.updateBore(b);
+        HB.renderTab(b, 'plan');
+        HB.toast('Run length set from GPS');
+      } else HB.toast('Set both entry and exit GPS first', 'warn');
+    });
+    HB.on(body, 'click', '[data-cleargps]', function () {
+      b.plan.entryGPS = null; b.plan.exitGPS = null;
+      HB.store.updateBore(b); HB.renderTab(b, 'plan');
+    });
+
+    refreshPlanDerived(b);
+  }
+
+  function planNum(label, field, b, step, unitLabel) {
+    var ul = unitLabel || HB.unitLabel(b.units);
+    return '<label class="field"><span>' + label + ' (' + ul + ')</span>' +
+      '<input class="input" type="number" step="' + step + '" data-plan="' + field + '" value="' + G.num(b.plan[field], 0) + '"></label>';
+  }
+  function planText(label, field, b) {
+    return '<label class="field"><span>' + label + '</span>' +
+      '<input class="input" data-plan="' + field + '" value="' + HB.esc(b.plan[field] || '') + '"></label>';
+  }
+  function gpsText(g) {
+    return g ? (g.lat.toFixed(5) + ', ' + g.lng.toFixed(5)) : '<i>not set</i>';
+  }
+
+  function refreshPlanDerived(b) {
+    var badge = HB.$('#plan-badge');
+    var sum = HB.$('#plan-summary');
+    var prof = HB.$('#plan-profile');
+    if (!sum) return;
+    var p = G.progress(b);
+    var md = G.maxDepth(b.plan);
+    badge.textContent = p.plannedRods + ' rods planned';
+    sum.innerHTML = '' +
+      sumItem('Hole length', HB.fmt.len(p.alongHole, b.units, 1)) +
+      sumItem('Run (horizontal)', HB.fmt.len(p.horizontal, b.units, 1)) +
+      sumItem('Max depth', HB.fmt.len(md, b.units, 2)) +
+      sumItem('Entry cover', HB.fmt.len(b.plan.entryDepth, b.units, 2)) +
+      sumItem('Exit cover', HB.fmt.len(b.plan.exitDepth, b.units, 2)) +
+      sumItem('Rod length', HB.fmt.len(b.plan.rodLength, b.units, 2));
+    HB.viz.profile(prof, b, { interactive: true });
+  }
+
+  function sumItem(label, value) {
+    return '<div class="sum-item"><span>' + label + '</span><b>' + value + '</b></div>';
+  }
+
+  function grabGPS(b, which) {
+    if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+    HB.toast('Getting GPS\u2026', 'info', 1500);
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      HB.store.updateBore(b);
+      var el = HB.$('#gps-' + which);
+      if (el) el.innerHTML = gpsText(b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS']);
+      HB.toast((which === 'entry' ? 'Entry' : 'Exit') + ' GPS set (\u00B1' + Math.round(pos.coords.accuracy) + ' m)');
+    }, function () { HB.toast('Could not get a GPS fix', 'warn'); }, { enableHighAccuracy: true, timeout: 12000 });
+  }
+
+  /* ---------------- ROD LOG tab ---------------- */
+
+  function renderLog(b, body) {
+    var u = b.units;
+    var p = G.progress(b);
+    var nextN = (b.rods.reduce(function (m, r) { return Math.max(m, r.n); }, 0)) + 1;
+
+    body.innerHTML = '' +
+      '<div class="log-layout">' +
+        '<div class="panel log-panel">' +
+          '<h3 class="panel-title">Log a rod <span class="pill" id="log-mode">from locator</span></h3>' +
+          '<div id="log-form"></div>' +
+        '</div>' +
+        '<div class="log-side">' +
+          '<div class="summary-strip">' +
+            sumItem('Complete', HB.fmt.pct(p.pct)) +
+            sumItem('Rods logged', p.rodCount + ' / ' + p.plannedRods) +
+            sumItem('Hole drilled', HB.fmt.len(p.lastStation, b.units, 1)) +
+            sumItem('Remaining', HB.fmt.len(p.remaining, b.units, 1)) +
+          '</div>' +
+          '<div id="log-profile" class="profile-host"></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="panel rod-table-panel">' +
+        '<div class="panel-title-row"><h3 class="panel-title">Rod log</h3>' +
+        '<button class="btn small ghost" data-addrod-at-plan>\u26A1 +1 rod at planned depth</button></div>' +
+        '<div id="rod-table" class="table-wrap"></div>' +
+      '</div>';
+
+    buildLogForm(b, nextN);
+    renderRodTable(b);
+    HB.viz.profile(HB.$('#log-profile'), b, { interactive: true, compact: true });
+
+    HB.on(body, 'click', '[data-addrod-at-plan]', function () {
+      var n = nextRod(b);
+      var d = G.plannedDepthAtStation(b.plan, n * G.rodLength(b));
+      addRod(b, { n: n, depth: +d.toFixed(2) });
+    });
+  }
+
+  function nextRod(b) {
+    return (b.rods.reduce(function (m, r) { return Math.max(m, r.n); }, 0)) + 1;
+  }
+
+  function buildLogForm(b, editN) {
+    var host = HB.$('#log-form');
+    var editing = editN != null && b.rods.some(function (r) { return r.n === editN; });
+    var rec = editing ? b.rods.find(function (r) { return r.n === editN; }) : null;
+    var n = editing ? editN : nextRod(b);
+    var rl = G.rodLength(b);
+    var planned = G.plannedDepthAtStation(b.plan, n * rl);
+    var prevDepth = editing
+      ? (n === 1 ? b.plan.entryDepth : (b.rods.find(function (r) { return r.n === n - 1; }) || {}).depth || b.plan.entryDepth)
+      : (b.rods.length ? (b.rods.slice().sort(function (x, y) { return y.n - x.n; })[0]).depth : b.plan.entryDepth);
+    var estAngle = Math.atan2((rec ? rec.depth : planned) - prevDepth, rl) / G.DEG;
+
+    var totalNav = nextRod(b);
+    host.innerHTML = '' +
+      '<div class="rod-nav">' +
+        '<button class="btn small ghost" data-rod-prev' + (n <= 1 ? ' disabled' : '') + '>\u25C0 Prev</button>' +
+        '<div class="rod-nav-pos">Rod <b>' + n + '</b> / ' + totalNav + '</div>' +
+        '<button class="btn small ghost" data-rod-next' + (n >= totalNav ? ' disabled' : '') + '>Next \u25B6</button>' +
+      '</div>' +
+      '<div class="log-hero">' +
+        '<div class="log-rodnum">Rod <b id="lf-n">' + n + '</b></div>' +
+        '<div class="log-meta">Station ' + HB.fmt.len(n * rl, b.units, 1) + ' &middot; planned depth <b>' + HB.fmt.len(planned, b.units, 2) + '</b></div>' +
+      '</div>' +
+      '<div class="grid2">' +
+        '<label class="field"><span>Depth from locator (' + HB.unitLabel(b.units) + ') *</span>' +
+          '<input class="input big-input" id="lf-depth" type="number" step="0.01" inputmode="decimal" value="' + (rec ? G.num(rec.depth, 0) : '') + '" placeholder="e.g. ' + planned.toFixed(2) + '"></label>' +
+        '<label class="field"><span>Inclination (\u00B0, optional)</span>' +
+          '<input class="input big-input" id="lf-angle" type="number" step="0.1" value="' + (rec && rec.angle != null ? G.num(rec.angle, 0) : estAngle.toFixed(1)) + '"></label>' +
+      '</div>' +
+      '<label class="field"><span>Note</span><input class="input" id="lf-note" value="' + HB.esc(rec ? (rec.note || '') : '') + '" placeholder="e.g. hard ground, steer left\u2026"></label>' +
+      '<div class="photo-row">' +
+        '<button class="btn primary" id="lf-photo">\uD83D\uDCF8 ' + (rec && rec.photo ? 'Replace photo' : 'Photo of locator') + '</button>' +
+        '<button class="btn ghost" id="lf-gps">\uD83D\uDCCD Pin GPS at rod</button>' +
+        '<span id="lf-gps-val" class="gps-val small">' + (rec && rec.gps ? rec.gps.lat.toFixed(5) + ', ' + rec.gps.lng.toFixed(5) : '') + '</span>' +
+      '</div>' +
+      '<div id="lf-photo-thumb" class="lf-thumb"></div>' +
+      '<div id="lf-ocr" class="lf-ocr"></div>' +
+      '<div class="log-actions">' +
+        (editing ? '<button class="btn ghost" id="lf-cancel">Cancel</button>' : '') +
+        '<button class="btn primary huge" id="lf-save">' + (editing ? 'Update rod' : '\u2713 Log rod ' + n) + '</button>' +
+      '</div>';
+
+    var photoData = rec && rec.photo ? rec.photo : null;
+    var gpsData = rec && rec.gps ? rec.gps : null;
+    renderThumb(photoData);
+
+    function renderThumb(d) {
+      var t = HB.$('#lf-photo-thumb');
+      t.innerHTML = d ? '<img src="' + d + '" alt="locator photo">' : '';
+    }
+
+    HB.$('#lf-photo').onclick = function () {
+      HB.viz.cameraModal(function (dataURL) {
+        photoData = dataURL;
+        renderThumb(dataURL);
+        HB.$('#lf-photo').innerHTML = '\uD83D\uDCF8 Replace photo';
+        runOcrFill(b, dataURL);
+      });
+    };
+    HB.$('#lf-gps').onclick = function () {
+      if (!navigator.geolocation) return HB.toast('Geolocation not supported', 'warn');
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        gpsData = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        HB.$('#lf-gps-val').textContent = gpsData.lat.toFixed(5) + ', ' + gpsData.lng.toFixed(5);
+        HB.toast('GPS pinned');
+      }, function () { HB.toast('No GPS fix', 'warn'); });
+    };
+    var cancel = HB.$('#lf-cancel');
+    if (cancel) cancel.onclick = function () { renderTab(b, 'log'); };
+
+    // rod navigation — step between rods without leaving the panel
+    var prevB = HB.$('[data-rod-prev]'), nextB = HB.$('[data-rod-next]');
+    if (prevB) prevB.onclick = function () { if (n > 1) buildLogForm(b, n - 1); };
+    if (nextB) nextB.onclick = function () { if (n < totalNav) buildLogForm(b, n + 1); };
+    host.addEventListener('keydown', function (e) {
+      var tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'ArrowLeft' && n > 1) buildLogForm(b, n - 1);
+      else if (e.key === 'ArrowRight' && n < totalNav) buildLogForm(b, n + 1);
+    });
+
+    HB.$('#lf-depth').focus();
+    HB.$('#lf-save').onclick = function () {
+      var depth = parseFloat(HB.$('#lf-depth').value);
+      if (!isFinite(depth)) { HB.toast('Enter the depth from the locator', 'warn'); HB.$('#lf-depth').focus(); return; }
+      var angle = parseFloat(HB.$('#lf-angle').value);
+      var note = HB.$('#lf-note').value.trim();
+      var data = { n: n, depth: depth, angle: isFinite(angle) ? angle : null, note: note, photo: photoData, gps: gpsData, ts: Date.now() };
+      if (editing) {
+        Object.assign(rec, data);
+        HB.store.updateBore(b);
+        HB.toast('Rod ' + n + ' updated');
+      } else {
+        addRod(b, data);
+      }
+    };
+    HB.$('#lf-depth').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') HB.$('#lf-save').click();
+    });
+  }
+
+  // read the locator photo and fill the form fields automatically
+  function runOcrFill(b, dataURL) {
+    var host = HB.$('#lf-ocr');
+    if (host) host.innerHTML = '<span class="muted">Reading locator\u2026</span>';
+    HB.viz.readLocator(dataURL, function (status, progress) {
+      if (host && progress != null) {
+        host.innerHTML = '<span class="muted">Reading locator\u2026 ' + Math.round(progress * 100) + '%</span>';
+      }
+    }).then(function (r) {
+      if (!host) return;
+      if (!r) { host.innerHTML = ''; return; }
+      if (r.depth != null) HB.$('#lf-depth').value = r.depth;
+      if (r.angle != null) HB.$('#lf-angle').value = r.angle;
+      var bits = [];
+      if (r.depth != null) bits.push('depth ' + HB.fmt.len(r.depth, b.units, 2));
+      if (r.angle != null) bits.push('angle ' + HB.fmt.angle(r.angle));
+      if (r.rod != null) bits.push('rod #' + r.rod);
+      host.innerHTML =
+        '<div class="ocr-read">\uD83D\uDCDD Filled from photo: ' + (bits.join(' \u00B7 ') || 'nothing recognised \u2014 tap a number below') + '</div>' +
+        (r.nums && r.nums.length
+          ? '<div class="ocr-chips">' + r.nums.slice(0, 10).map(function (n) {
+              return '<button class="chip" data-ocr-num="' + n + '">' + n + '</button>';
+            }).join('') + '</div>'
+          : '');
+      HB.$$('#lf-ocr [data-ocr-num]').forEach(function (c) {
+        c.onclick = function () { HB.$('#lf-depth').value = c.dataset.ocrNum; };
+      });
+      HB.toast(bits.length ? 'Filled from photo \u2014 check it' : 'Photo read \u2014 tap a number to fill depth', 'info', 3200);
+    });
+  }
+
+  function addRod(b, data) {
+    var existing = b.rods.find(function (r) { return r.n === data.n; });
+    if (existing) Object.assign(existing, data);
+    else b.rods.push(data);
+    b.rods.sort(function (x, y) { return x.n - y.n; });
+    if (b.status === 'planned') b.status = 'drilling';
+    HB.store.updateBore(b);
+    var p = G.progress(b);
+    HB.toast('Rod ' + data.n + ' logged — ' + HB.fmt.pct(p.pct) + ' complete');
+    renderTab(b, 'log');
+  }
+  HB.addRod = addRod;
+
+  function renderRodTable(b) {
+    var host = HB.$('#rod-table');
+    var rows = G.computeRods(b);
+    var logged = rows.filter(function (r) { return r.logged; });
+
+    if (!logged.length) {
+      host.innerHTML = '<div class="empty small"><p class="muted">No rods logged yet. Use the panel on the left — snap a photo of the locator and it will read the depth for you.</p></div>';
+      return;
+    }
+
+    var maxBend = G.num(b.plan.maxRodBend, 0);
+    var over = logged.filter(function (r) { return r.bendOk === false; });
+    var bannerHtml = (maxBend > 0 && over.length)
+      ? '<div class="bend-warn">\u26A0 ' + over.length + ' rod' + (over.length > 1 ? 's' : '') +
+        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + '): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
+      : (maxBend > 0 ? '<div class="bend-ok">Max rod bend ' + HB.fmt.pct(maxBend, 1) + ' — all rods within limit</div>' : '');
+
+    var html = bannerHtml + '<table class="rod-table"><thead><tr>' +
+      '<th>Rod</th><th>Station</th><th>Planned</th><th>Depth</th><th>Var</th>' +
+      '<th>Incl.</th><th class="hl">Bore %</th><th class="hl">Depth %</th><th></th><th></th>' +
+      '</tr></thead><tbody>';
+
+    logged.forEach(function (r) {
+      var rec = r.logged;
+      var varClass = r.variance == null ? '' : (Math.abs(r.variance) < 0.15 ? 'ok' : (Math.abs(r.variance) < 0.5 ? 'warn' : 'bad'));
+      html += '<tr data-rod="' + r.n + '" class="' + (r.done ? '' : 'pending') + '">' +
+        '<td><b>' + r.n + '</b></td>' +
+        '<td>' + HB.fmt.len(r.station, b.units, 1) + '</td>' +
+        '<td class="muted">' + HB.fmt.len(r.planned, b.units, 2) + '</td>' +
+        '<td><b>' + HB.fmt.len(r.depth, b.units, 2) + '</b>' + (rec.photo ? ' \uD83D\uDCF8' : '') + '</td>' +
+        '<td class="' + varClass + '">' + (r.variance == null ? '—' : (r.variance >= 0 ? '+' : '') + HB.fmt.num(r.variance, 2)) + '</td>' +
+        '<td class="' + (r.bendOk === false ? 'bad' : '') + '">' + (r.inclination == null ? '—' : HB.fmt.angle(r.inclination)) + (r.bendOk === false ? ' \u26A0' : '') + '</td>' +
+        '<td class="hl"><div class="miniprog"><div style="width:' + Math.min(r.borePct, 100) + '%"></div></div><span>' + HB.fmt.pct(r.borePct, 1) + '</span></td>' +
+        '<td class="hl"><span class="dpct">' + HB.fmt.pct(Math.min(r.depthPct, 999), 0) + '</span></td>' +
+        '<td class="row-act">' +
+          (rec.photo ? '<button class="icon-btn" data-view-photo="' + r.n + '" title="View photo">\uD83D\uDD0D</button>' : '') +
+          '<button class="icon-btn" data-edit-rod="' + r.n + '" title="Edit">\u270E</button>' +
+        '</td>' +
+        '<td class="row-act"><button class="icon-btn danger-text" data-del-rod="' + r.n + '" title="Delete">\u2715</button></td>' +
+        '</tr>';
+    });
+    html += '</tbody></table>';
+    host.innerHTML = html;
+
+    HB.on(host, 'click', '[data-edit-rod]', function (e, t) {
+      e.stopPropagation();
+      buildLogForm(b, parseInt(t.dataset.editRod, 10));
+      HB.$('.log-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    HB.on(host, 'click', '[data-del-rod]', function (e, t) {
+      e.stopPropagation();
+      var n = parseInt(t.dataset.delRod, 10);
+      HB.ask('Delete rod', 'Delete rod ' + n + '?').then(function (y) {
+        if (!y) return;
+        b.rods = b.rods.filter(function (r) { return r.n !== n; });
+        HB.store.updateBore(b);
+        renderTab(b, 'log');
+      });
+    });
+    HB.on(host, 'click', '[data-view-photo]', function (e, t) {
+      e.stopPropagation();
+      var n = parseInt(t.dataset.viewPhoto, 10);
+      var rec = b.rods.find(function (r) { return r.n === n; });
+      if (rec && rec.photo) HB.viz.lightbox(rec.photo, 'Rod ' + n + ' locator');
+    });
+    HB.on(host, 'click', 'tr[data-rod]', function (e, t) {
+      if (e.target.closest('button')) return;
+      var n = parseInt(t.dataset.rod, 10);
+      buildLogForm(b, n);
+      HB.viz.highlightRod(n);
+      HB.$('.log-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  /* ---------------- UTILITIES tab ---------------- */
+
+  function renderUtilities(b, body) {
+    body.innerHTML = '' +
+      '<div class="tab-grid">' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Add a utility crossing</h3>' +
+          '<label class="field"><span>Name / description</span><input class="input" id="ut-name" placeholder="e.g. 150 sewer main"></label>' +
+          '<label class="field"><span>Type</span><select class="input" id="ut-type">' +
+            Object.keys(HB.UTIL_TYPES).map(function (k) {
+              return '<option value="' + k + '">' + HB.UTIL_TYPES[k].icon + ' ' + HB.UTIL_TYPES[k].label + '</option>';
+            }).join('') +
+          '</select></label>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Station (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-station" type="number" step="1" placeholder="along the bore"></label>' +
+            '<label class="field"><span>Utility depth (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-depth" type="number" step="0.01" placeholder="cover to utility"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Cross the utility</span><select class="input" id="ut-crossing">' +
+              '<option value="under">Bore goes UNDER (below) it</option>' +
+              '<option value="over">Bore goes OVER (above) it</option>' +
+            '</select></label>' +
+            '<label class="field"><span>Cover between (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-cover" type="number" step="0.1" value="1" placeholder="soil gap"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Diameter (in)</span><input class="input" id="ut-dia" type="number" step="0.25" placeholder="e.g. 6"></label>' +
+            '<label class="field"><span>Note</span><input class="input" id="ut-note"></label>' +
+          '</div>' +
+          '<div class="gps-row">' +
+            '<div class="gps-cell"><b>GPS position</b><div id="ut-gps-val" class="gps-val small">not set \u2014 uses station on the map</div></div>' +
+            '<button class="btn small" id="ut-gps">\uD83D\uDCCD Use my location</button>' +
+          '</div>' +
+          '<button class="btn primary" id="ut-add" style="width:100%">+ Add utility</button>' +
+          '<p class="hint">Choose whether the bore passes <b>under</b> or <b>over</b> the utility and set the cover between them — the app then works out the bore depth needed, the clearance and flags any clash. Pin a GPS to place it at its real-world position.</p>' +
+        '</div>' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Crossings <span class="pill" id="ut-count"></span></h3>' +
+          '<div id="ut-list"></div>' +
+        '</div>' +
+        '<div class="panel span2">' +
+          '<h3 class="panel-title">Profile with utilities</h3>' +
+          '<div id="ut-profile" class="profile-host"></div>' +
+        '</div>' +
+      '</div>';
+
+    var utGps = null;
+    HB.$('#ut-gps').onclick = function () {
+      if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        utGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(5) + ', ' + utGps.lng.toFixed(5);
+        HB.toast('Utility GPS set');
+      }, function () { HB.toast('No GPS fix', 'warn'); });
+    };
+    HB.$('#ut-add').onclick = function () {
+      var name = HB.$('#ut-name').value.trim();
+      var station = parseFloat(HB.$('#ut-station').value);
+      var depth = parseFloat(HB.$('#ut-depth').value);
+      if (!name) { HB.toast('Give the utility a name', 'warn'); return; }
+      if (!isFinite(station) || !isFinite(depth)) { HB.toast('Enter station and depth', 'warn'); return; }
+      b.utilities.push({
+        id: HB.uid(), name: name, type: HB.$('#ut-type').value,
+        station: station, depth: depth,
+        crossing: HB.$('#ut-crossing').value,
+        cover: G.num(HB.$('#ut-cover').value, 1),
+        diameter: G.num(HB.$('#ut-dia').value, 0), note: HB.$('#ut-note').value.trim(),
+        gps: utGps
+      });
+      b.utilities.sort(function (x, y) { return x.station - y.station; });
+      HB.store.updateBore(b);
+      HB.toast('Utility added');
+      renderTab(b, 'utilities');
+    };
+
+    renderUtilityList(b);
+    HB.viz.profile(HB.$('#ut-profile'), b, { interactive: true, showUtilities: true });
+  }
+
+  function renderUtilityList(b) {
+    var host = HB.$('#ut-list');
+    HB.$('#ut-count').textContent = b.utilities.length + (b.utilities.length === 1 ? ' crossing' : ' crossings');
+    if (!b.utilities.length) {
+      host.innerHTML = '<div class="empty small"><p class="muted">No utilities logged. Add the pipes and cables the bore crosses.</p></div>';
+      return;
+    }
+    host.innerHTML = '<div class="ut-list">' + b.utilities.map(function (ut) {
+      var c = G.utilityCover(b, ut);
+      var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
+      var statusLabel = { ok: 'OK', low: 'Low cover', clash: 'Clash', 'wrong-way': 'Wrong side' }[c.status] || c.status;
+      var statusColor = { ok: '#27ae60', low: '#f2994a', clash: '#eb5757', 'wrong-way': '#9b51e0' }[c.status] || '#828282';
+      var crossLabel = c.crossing === 'over' ? 'bore OVER' : 'bore UNDER';
+      return '<div class="ut-item" data-ut="' + ut.id + '">' +
+        '<span class="ut-ico" style="background:' + ty.color + '22;color:' + ty.color + '">' + ty.icon + '</span>' +
+        '<div class="ut-main">' +
+          '<div class="ut-name">' + HB.esc(ut.name) + ' <span class="ut-type">' + ty.label + '</span></div>' +
+          '<div class="ut-sub">Station ' + HB.fmt.len(ut.station, b.units, 1) + ' &middot; depth ' + HB.fmt.len(ut.depth, b.units, 2) +
+            ' &middot; <b>' + crossLabel + '</b>' +
+            (ut.diameter ? ' &middot; \u2300' + HB.fmt.dia(ut.diameter) : '') +
+            (ut.gps ? ' &middot; <span title="GPS located">\uD83D\uDCCD located</span>' : '') + '</div>' +
+        '</div>' +
+        '<div class="ut-calc">' +
+          '<div><span>need bore @</span><b>' + HB.fmt.len(c.requiredBoreDepth, b.units, 2) + '</b></div>' +
+          '<div><span>bore is @</span><b>' + HB.fmt.len(c.boreDepth, b.units, 2) + '</b></div>' +
+          '<div><span>clearance</span><b>' + HB.fmt.len(c.clearance, b.units, 2) + '</b></div>' +
+        '</div>' +
+        '<span class="ut-status" style="--c:' + statusColor + '">' + statusLabel + '</span>' +
+        '<div class="ut-act">' +
+          '<button class="icon-btn" data-ut-edit="' + ut.id + '" title="Edit">\u270E</button>' +
+          '<button class="icon-btn danger-text" data-ut-del="' + ut.id + '" title="Delete">\u2715</button>' +
+        '</div>' +
+      '</div>';
+    }).join('') + '</div>';
+
+    HB.on(host, 'click', '[data-ut-del]', function (e, t) {
+      e.stopPropagation();
+      var id = t.dataset.utDel;
+      b.utilities = b.utilities.filter(function (u) { return u.id !== id; });
+      HB.store.updateBore(b);
+      renderTab(b, 'utilities');
+    });
+    HB.on(host, 'click', '[data-ut-edit]', function (e, t) {
+      e.stopPropagation();
+      var ut = b.utilities.find(function (x) { return x.id === t.dataset.utEdit; });
+      if (!ut) return;
+      HB.modal({
+        title: 'Edit utility',
+        body: '' +
+          '<label class="field"><span>Name</span><input class="input" id="eu-name" value="' + HB.esc(ut.name) + '"></label>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Station</span><input class="input" id="eu-st" type="number" step="1" value="' + G.num(ut.station, 0) + '"></label>' +
+            '<label class="field"><span>Depth</span><input class="input" id="eu-d" type="number" step="0.01" value="' + G.num(ut.depth, 0) + '"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Cross the utility</span><select class="input" id="eu-crossing">' +
+              '<option value="under"' + ((ut.crossing || 'under') === 'under' ? ' selected' : '') + '>Bore goes UNDER (below) it</option>' +
+              '<option value="over"' + (ut.crossing === 'over' ? ' selected' : '') + '>Bore goes OVER (above) it</option>' +
+            '</select></label>' +
+            '<label class="field"><span>Cover between (' + HB.unitLabel(b.units) + ')</span><input class="input" id="eu-cover" type="number" step="0.1" value="' + G.num(ut.cover, 1) + '"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Diameter (in)</span><input class="input" id="eu-dia" type="number" step="0.25" value="' + G.num(ut.diameter, 0) + '"></label>' +
+            '<label class="field"><span>Note</span><input class="input" id="eu-note" value="' + HB.esc(ut.note || '') + '"></label>' +
+          '</div>' +
+          '<div class="gps-row">' +
+            '<div class="gps-cell"><b>GPS position</b><div id="eu-gps-val" class="gps-val small">' + (ut.gps ? ut.gps.lat.toFixed(5) + ', ' + ut.gps.lng.toFixed(5) : 'not set \u2014 uses station') + '</div></div>' +
+            '<button class="btn small" id="eu-gps">\uD83D\uDCCD Use my location</button>' +
+            (ut.gps ? '<button class="btn ghost small" id="eu-gps-clear">Clear</button>' : '') +
+          '</div>',
+        footer: '<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="eu-save">Save</button>',
+        onOpen: function (w) {
+          var euGps = ut.gps ? { lat: ut.gps.lat, lng: ut.gps.lng } : null;
+          var gpsBtn = w.querySelector('#eu-gps');
+          if (gpsBtn) gpsBtn.onclick = function () {
+            if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+            navigator.geolocation.getCurrentPosition(function (pos) {
+              euGps = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+              w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(5) + ', ' + euGps.lng.toFixed(5);
+              HB.toast('GPS set');
+            }, function () { HB.toast('No GPS fix', 'warn'); });
+          };
+          var clr = w.querySelector('#eu-gps-clear');
+          if (clr) clr.onclick = function () { euGps = null; w.querySelector('#eu-gps-val').textContent = 'not set \u2014 uses station'; };
+          w.querySelector('#eu-save').onclick = function () {
+            ut.name = w.querySelector('#eu-name').value.trim() || ut.name;
+            ut.station = G.num(w.querySelector('#eu-st').value, ut.station);
+            ut.depth = G.num(w.querySelector('#eu-d').value, ut.depth);
+            ut.crossing = w.querySelector('#eu-crossing').value;
+            ut.cover = G.num(w.querySelector('#eu-cover').value, 1);
+            ut.diameter = G.num(w.querySelector('#eu-dia').value, 0);
+            ut.note = w.querySelector('#eu-note').value.trim();
+            ut.gps = euGps;
+            b.utilities.sort(function (x, y) { return x.station - y.station; });
+            HB.store.updateBore(b);
+            HB.closeModal();
+            renderTab(b, 'utilities');
+          };
+        }
+      });
+    });
+  }
+
+  /* ---------------- REAMING tab ---------------- */
+
+  var REAM_TYPES = {
+    pilot:   { label: 'Pilot' },
+    preream: { label: 'Pre-ream' },
+    final:   { label: 'Final' }
+  };
+
+  // build a sensible pilot -> pre-reams -> final sequence from the plan diameters
+  function suggestReaming(plan) {
+    var pipe = G.num(plan.pipeDiameter, 0) || 8;       // inches
+    var final = G.num(plan.reamerDiameter, 0) || pipe * 1.4;
+    var pilot = Math.min(6, pipe * 0.4) || 4;          // ~4-6" pilot
+    var steps = 3;
+    var ratio = Math.pow(final / pilot, 1 / (steps + 1));
+    var rnd = function (v) { return Math.round(v * 4) / 4; };  // nearest 0.25"
+    var out = [{ diameter: rnd(pilot), type: 'pilot' }];
+    var d = pilot;
+    for (var i = 0; i < steps; i++) {
+      d *= ratio;
+      if (d < final * 0.98) out.push({ diameter: rnd(d), type: 'preream' });
+    }
+    out.push({ diameter: rnd(final), type: 'final' });
+    return out;
+  }
+
+  function renderReaming(b, body) {
+    body.innerHTML = '' +
+      '<div class="tab-grid">' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Add reaming stage</h3>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Reamer \u2300 (in)</span><input class="input" id="rs-dia" type="number" step="0.25" placeholder="e.g. 12"></label>' +
+            '<label class="field"><span>Type</span><select class="input" id="rs-type">' +
+              '<option value="pilot">Pilot hole</option>' +
+              '<option value="preream">Pre-ream</option>' +
+              '<option value="final">Final ream</option>' +
+            '</select></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Completed at rod</span><input class="input" id="rs-rod" type="number" step="1" placeholder="optional"></label>' +
+            '<label class="field"><span>Date</span><input class="input" id="rs-date" type="date" value="' + new Date().toISOString().slice(0, 10) + '"></label>' +
+          '</div>' +
+          '<label class="field"><span>Note</span><input class="input" id="rs-note"></label>' +
+          '<div class="row-btns">' +
+            '<button class="btn primary" id="rs-add" style="flex:1">+ Add stage</button>' +
+            '<button class="btn ghost" id="rs-auto">\u26A1 Auto-plan</button>' +
+          '</div>' +
+          '<p class="hint">Ream the hole up in stages before pulling back the pipe. <b>Auto-plan</b> builds a pilot \u2192 pre-reams \u2192 final sequence from the pipe &amp; reamer diameters on the Plan tab.</p>' +
+        '</div>' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Reaming sequence <span class="pill" id="rs-count"></span></h3>' +
+          '<div id="rs-summary" class="summary-strip"></div>' +
+          '<div id="rs-list" class="table-wrap"></div>' +
+        '</div>' +
+      '</div>';
+
+    HB.$('#rs-add').onclick = function () {
+      var dia = parseFloat(HB.$('#rs-dia').value);
+      if (!isFinite(dia) || dia <= 0) { HB.toast('Enter the reamer diameter', 'warn'); return; }
+      (b.reaming = b.reaming || []).push({
+        id: HB.uid(), diameter: dia, type: HB.$('#rs-type').value,
+        rod: parseInt(HB.$('#rs-rod').value, 10) || null,
+        date: HB.$('#rs-date').value || '', note: HB.$('#rs-note').value.trim()
+      });
+      HB.store.updateBore(b);
+      HB.toast('Stage added');
+      renderTab(b, 'reaming');
+    };
+    HB.$('#rs-auto').onclick = function () {
+      var stages = suggestReaming(b.plan);
+      b.reaming = stages.map(function (s) {
+        return { id: HB.uid(), diameter: s.diameter, type: s.type, rod: null, date: '', note: '' };
+      });
+      HB.store.updateBore(b);
+      HB.toast('Suggested ' + stages.length + ' stages \u2014 mark rods as you go');
+      renderTab(b, 'reaming');
+    };
+
+    renderReamList(b);
+  }
+
+  function renderReamList(b) {
+    var host = HB.$('#rs-list');
+    var sum = HB.$('#rs-summary');
+    var stages = (b.reaming || []).slice().sort(function (a, z) { return a.diameter - z.diameter; });
+    var pipe = G.num(b.plan.pipeDiameter, 0);
+    HB.$('#rs-count').textContent = stages.length + (stages.length === 1 ? ' stage' : ' stages');
+
+    var finalStage = stages.filter(function (s) { return s.type === 'final'; }).pop() || stages[stages.length - 1];
+    sum.innerHTML =
+      sumItem('Stages', stages.length) +
+      sumItem('Pilot \u2300', stages.length ? HB.fmt.dia(stages[0].diameter) : '\u2014') +
+      sumItem('Final \u2300', finalStage ? HB.fmt.dia(finalStage.diameter) : '\u2014') +
+      sumItem('\u00D7 pipe', (finalStage && pipe > 0) ? HB.fmt.num(finalStage.diameter / pipe, 2) + '\u00D7' : '\u2014');
+
+    if (!stages.length) {
+      host.innerHTML = '<div class="empty small"><p class="muted">No reaming stages yet. Add one manually or hit <b>Auto-plan</b> to generate a sequence.</p></div>';
+      return;
+    }
+
+    var html = '<table class="rod-table"><thead><tr>' +
+      '<th>#</th><th>Reamer \u2300</th><th>Type</th><th>\u00D7 pipe</th><th>Rod</th><th>Date</th><th>Note</th><th></th>' +
+      '</tr></thead><tbody>';
+    stages.forEach(function (s, i) {
+      var ratio = pipe > 0 ? (s.diameter / pipe) : null;
+      var tl = (REAM_TYPES[s.type] || {}).label || s.type;
+      html += '<tr data-ream="' + s.id + '">' +
+        '<td><b>' + (i + 1) + '</b></td>' +
+        '<td><b>' + HB.fmt.dia(s.diameter) + '</b></td>' +
+        '<td><span class="tag ' + s.type + '">' + tl + '</span></td>' +
+        '<td>' + (ratio ? HB.fmt.num(ratio, 2) + '\u00D7' : '\u2014') + '</td>' +
+        '<td>' + (s.rod ? '#' + s.rod : '\u2014') + '</td>' +
+        '<td class="muted">' + HB.fmt.date(s.date) + '</td>' +
+        '<td class="muted">' + HB.esc(s.note || '') + '</td>' +
+        '<td class="row-act">' +
+          '<button class="icon-btn" data-ream-edit="' + s.id + '" title="Edit">\u270E</button>' +
+          '<button class="icon-btn danger-text" data-ream-del="' + s.id + '" title="Delete">\u2715</button>' +
+        '</td></tr>';
+    });
+    html += '</tbody></table>';
+    host.innerHTML = html;
+
+    HB.on(host, 'click', '[data-ream-del]', function (e, t) {
+      e.stopPropagation();
+      var id = t.dataset.reamDel;
+      b.reaming = b.reaming.filter(function (s) { return s.id !== id; });
+      HB.store.updateBore(b);
+      renderTab(b, 'reaming');
+    });
+    HB.on(host, 'click', '[data-ream-edit]', function (e, t) {
+      e.stopPropagation();
+      var s = b.reaming.find(function (x) { return x.id === t.dataset.reamEdit; });
+      if (!s) return;
+      HB.modal({
+        title: 'Edit reaming stage',
+        body: '' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Reamer \u2300 (in)</span><input class="input" id="er-dia" type="number" step="0.25" value="' + G.num(s.diameter, 0) + '"></label>' +
+            '<label class="field"><span>Type</span><select class="input" id="er-type">' +
+              ['pilot', 'preream', 'final'].map(function (k) {
+                return '<option value="' + k + '"' + (s.type === k ? ' selected' : '') + '>' + REAM_TYPES[k].label + '</option>';
+              }).join('') +
+            '</select></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Completed at rod</span><input class="input" id="er-rod" type="number" step="1" value="' + (s.rod || '') + '"></label>' +
+            '<label class="field"><span>Date</span><input class="input" id="er-date" type="date" value="' + HB.esc(s.date || '') + '"></label>' +
+          '</div>' +
+          '<label class="field"><span>Note</span><input class="input" id="er-note" value="' + HB.esc(s.note || '') + '"></label>',
+        footer: '<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="er-save">Save</button>',
+        onOpen: function (w) {
+          w.querySelector('#er-save').onclick = function () {
+            s.diameter = G.num(w.querySelector('#er-dia').value, s.diameter);
+            s.type = w.querySelector('#er-type').value;
+            s.rod = parseInt(w.querySelector('#er-rod').value, 10) || null;
+            s.date = w.querySelector('#er-date').value || '';
+            s.note = w.querySelector('#er-note').value.trim();
+            HB.store.updateBore(b);
+            HB.closeModal();
+            renderTab(b, 'reaming');
+          };
+        }
+      });
+    });
+  }
+
+  /* ---------------- MUD / FLUID tab ---------------- */
+
+  function renderMud(b, body) {
+    body.innerHTML = '' +
+      '<div class="tab-grid">' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Log mud / drilling fluid</h3>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>At rod (optional)</span><input class="input" id="md-rod" type="number" step="1" placeholder="link to a rod"></label>' +
+            '<label class="field"><span>Fluid type</span><select class="input" id="md-fluid">' +
+              Object.keys(HB.FLUIDS).map(function (k) {
+                return '<option value="' + k + '">' + HB.FLUIDS[k].label + '</option>';
+              }).join('') +
+            '</select></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Mud weight (sg)</span><input class="input" id="md-sg" type="number" step="0.01" placeholder="e.g. 1.08"></label>' +
+            '<label class="field"><span>Viscosity (s)</span><input class="input" id="md-visc" type="number" step="1" placeholder="e.g. 45"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Volume (m\u00B3)</span><input class="input" id="md-vol" type="number" step="0.1" placeholder="pumped / made up"></label>' +
+            '<label class="field"><span>Additives</span><input class="input" id="md-add" placeholder="e.g. xanthan, caustic"></label>' +
+          '</div>' +
+          '<label class="field"><span>Note</span><input class="input" id="md-note" placeholder="e.g. losses, frac-out, good returns\u2026"></label>' +
+          '<button class="btn primary" id="md-add" style="width:100%">+ Add mud entry</button>' +
+          '<p class="hint">Track what you pump down the hole \u2014 type, weight, volume and additives \u2014 so you can spot losses and plan make-ups.</p>' +
+        '</div>' +
+        '<div class="panel">' +
+          '<h3 class="panel-title">Mud log <span class="pill" id="md-count"></span></h3>' +
+          '<div id="md-summary" class="summary-strip"></div>' +
+          '<div id="md-list" class="table-wrap"></div>' +
+        '</div>' +
+      '</div>';
+
+    HB.$('#md-add').onclick = function () {
+      var vol = parseFloat(HB.$('#md-vol').value);
+      (b.mud = b.mud || []).push({
+        id: HB.uid(),
+        rod: parseInt(HB.$('#md-rod').value, 10) || null,
+        fluid: HB.$('#md-fluid').value,
+        sg: G.num(HB.$('#md-sg').value, 0) || null,
+        viscosity: G.num(HB.$('#md-visc').value, 0) || null,
+        volume: isFinite(vol) ? vol : null,
+        additives: HB.$('#md-add').value.trim(),
+        note: HB.$('#md-note').value.trim(),
+        ts: Date.now()
+      });
+      HB.store.updateBore(b);
+      HB.toast('Mud entry added');
+      renderTab(b, 'mud');
+    };
+
+    renderMudList(b);
+  }
+
+  function renderMudList(b) {
+    var host = HB.$('#md-list');
+    var sum = HB.$('#md-summary');
+    var entries = (b.mud || []).slice().sort(function (a, z) { return (a.ts || 0) - (z.ts || 0); });
+    HB.$('#md-count').textContent = entries.length + (entries.length === 1 ? ' entry' : ' entries');
+
+    var totalVol = entries.reduce(function (s, m) { return s + (G.num(m.volume, 0) || 0); }, 0);
+    var lastFluid = entries.length ? (HB.FLUIDS[entries[entries.length - 1].fluid] || {}).label : '\u2014';
+    sum.innerHTML =
+      sumItem('Entries', entries.length) +
+      sumItem('Total volume', totalVol ? HB.fmt.num(totalVol, 1) + ' m\u00B3' : '\u2014') +
+      sumItem('Latest fluid', lastFluid);
+
+    if (!entries.length) {
+      host.innerHTML = '<div class="empty small"><p class="muted">No mud logged yet. Record the fluid you pump and any losses or additives.</p></div>';
+      return;
+    }
+
+    var html = '<table class="rod-table"><thead><tr>' +
+      '<th>Rod</th><th>Fluid</th><th>SG</th><th>Visc</th><th>Vol m\u00B3</th><th>Additives</th><th>Note</th><th></th>' +
+      '</tr></thead><tbody>';
+    entries.forEach(function (m) {
+      var fl = HB.FLUIDS[m.fluid] || HB.FLUIDS.other;
+      html += '<tr data-mud="' + m.id + '">' +
+        '<td>' + (m.rod ? '#' + m.rod : '\u2014') + '</td>' +
+        '<td><span class="tag ' + m.fluid + '">' + fl.label + '</span></td>' +
+        '<td>' + (m.sg ? HB.fmt.num(m.sg, 2) : '\u2014') + '</td>' +
+        '<td>' + (m.viscosity ? HB.fmt.num(m.viscosity, 0) + 's' : '\u2014') + '</td>' +
+        '<td>' + (m.volume ? HB.fmt.num(m.volume, 1) : '\u2014') + '</td>' +
+        '<td class="muted">' + HB.esc(m.additives || '') + '</td>' +
+        '<td class="muted">' + HB.esc(m.note || '') + '</td>' +
+        '<td class="row-act">' +
+          '<button class="icon-btn" data-mud-edit="' + m.id + '" title="Edit">\u270E</button>' +
+          '<button class="icon-btn danger-text" data-mud-del="' + m.id + '" title="Delete">\u2715</button>' +
+        '</td></tr>';
+    });
+    html += '</tbody></table>';
+    host.innerHTML = html;
+
+    HB.on(host, 'click', '[data-mud-del]', function (e, t) {
+      e.stopPropagation();
+      var id = t.dataset.mudDel;
+      b.mud = b.mud.filter(function (m) { return m.id !== id; });
+      HB.store.updateBore(b);
+      renderTab(b, 'mud');
+    });
+    HB.on(host, 'click', '[data-mud-edit]', function (e, t) {
+      e.stopPropagation();
+      var m = b.mud.find(function (x) { return x.id === t.dataset.mudEdit; });
+      if (!m) return;
+      HB.modal({
+        title: 'Edit mud entry',
+        body: '' +
+          '<div class="grid2">' +
+            '<label class="field"><span>At rod</span><input class="input" id="em-rod" type="number" step="1" value="' + (m.rod || '') + '"></label>' +
+            '<label class="field"><span>Fluid</span><select class="input" id="em-fluid">' +
+              Object.keys(HB.FLUIDS).map(function (k) {
+                return '<option value="' + k + '"' + (m.fluid === k ? ' selected' : '') + '>' + HB.FLUIDS[k].label + '</option>';
+              }).join('') +
+            '</select></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Mud weight (sg)</span><input class="input" id="em-sg" type="number" step="0.01" value="' + (m.sg || '') + '"></label>' +
+            '<label class="field"><span>Viscosity (s)</span><input class="input" id="em-visc" type="number" step="1" value="' + (m.viscosity || '') + '"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Volume (m\u00B3)</span><input class="input" id="em-vol" type="number" step="0.1" value="' + (m.volume || '') + '"></label>' +
+            '<label class="field"><span>Additives</span><input class="input" id="em-add" value="' + HB.esc(m.additives || '') + '"></label>' +
+          '</div>' +
+          '<label class="field"><span>Note</span><input class="input" id="em-note" value="' + HB.esc(m.note || '') + '"></label>',
+        footer: '<button class="btn ghost" data-close>Cancel</button><button class="btn primary" id="em-save">Save</button>',
+        onOpen: function (w) {
+          w.querySelector('#em-save').onclick = function () {
+            m.rod = parseInt(w.querySelector('#em-rod').value, 10) || null;
+            m.fluid = w.querySelector('#em-fluid').value;
+            m.sg = G.num(w.querySelector('#em-sg').value, 0) || null;
+            m.viscosity = G.num(w.querySelector('#em-visc').value, 0) || null;
+            var v = parseFloat(w.querySelector('#em-vol').value);
+            m.volume = isFinite(v) ? v : null;
+            m.additives = w.querySelector('#em-add').value.trim();
+            m.note = w.querySelector('#em-note').value.trim();
+            HB.store.updateBore(b);
+            HB.closeModal();
+            renderTab(b, 'mud');
+          };
+        }
+      });
+    });
+  }
+
+  /* ---------------- MAP tab ---------------- */
+
+  function renderMapTab(b, body) {
+    body.innerHTML = '' +
+      '<div class="map-toolbar">' +
+        '<div class="seg" id="map-style">' +
+          '<button data-ms="satellite" class="' + (HB.store.data.settings.imagery === 'satellite' ? 'on' : '') + '">Satellite</button>' +
+          '<button data-ms="topo" class="' + (HB.store.data.settings.imagery === 'topo' ? 'on' : '') + '">Topo</button>' +
+          '<button data-ms="street" class="' + (HB.store.data.settings.imagery === 'street' ? 'on' : '') + '">Street</button>' +
+        '</div>' +
+        '<button class="btn small ghost" id="map-follow">\u2316 Recentre on bore</button>' +
+        '<label class="chk"><input type="checkbox" id="map-labels" checked> Labels</label>' +
+      '</div>' +
+      '<div id="map-host" class="map-host"></div>' +
+      '<div class="map-legend" id="map-legend"></div>';
+
+    HB.viz.map(HB.$('#map-host'), b);
+    HB.on(body, 'click', '[data-ms]', function (e, t) {
+      HB.store.data.settings.imagery = t.dataset.ms;
+      HB.store.save();
+      HB.$$('#map-style button').forEach(function (x) { x.classList.toggle('on', x === t); });
+      HB.viz.map(HB.$('#map-host'), b, true);
+    });
+    HB.$('#map-follow').onclick = function () { HB.viz.mapFollow(); };
+    HB.$('#map-labels').onchange = function (e) { HB.viz.mapLabels(e.target.checked); };
+
+    // legend
+    var leg = HB.$('#map-legend');
+    leg.innerHTML =
+      '<span class="lg"><i style="background:#27ae60"></i>Entry</span>' +
+      '<span class="lg"><i style="background:#eb5757"></i>Exit</span>' +
+      '<span class="lg"><i style="background:#2f80ed"></i>Bore path</span>' +
+      Object.keys(HB.UTIL_TYPES).map(function (k) {
+        return '<span class="lg"><i style="background:' + HB.UTIL_TYPES[k].color + '"></i>' + HB.UTIL_TYPES[k].label + '</span>';
+      }).join('');
+  }
+
+  /* ---------------- PHOTOS tab ---------------- */
+
+  function renderPhotos(b, body) {
+    var shots = [];
+    b.rods.forEach(function (r) { if (r.photo) shots.push({ url: r.photo, label: 'Rod ' + r.n, ts: r.ts }); });
+    (b.photos || []).forEach(function (p, i) { shots.push({ url: p.url, label: p.label || ('Photo ' + (i + 1)), ts: p.ts }); });
+
+    body.innerHTML = '' +
+      '<div class="panel">' +
+        '<div class="panel-title-row"><h3 class="panel-title">Locator photos <span class="pill">' + shots.length + '</span></h3>' +
+        '<button class="btn small primary" id="ph-add">\uD83D\uDCF8 Add photo</button></div>' +
+        (shots.length
+          ? '<div class="gallery">' + shots.map(function (s, i) {
+              return '<figure class="gal-item" data-gal="' + i + '"><img src="' + s.url + '" alt="" loading="lazy"><figcaption>' + HB.esc(s.label) + '</figcaption></figure>';
+            }).join('') + '</div>'
+          : '<div class="empty small"><p class="muted">No photos yet. Snap the locator display while drilling and they will be saved here.</p></div>') +
+      '</div>';
+
+    HB.$('#ph-add').onclick = function () {
+      HB.viz.cameraModal(function (dataURL) {
+        (b.photos = b.photos || []).push({ url: dataURL, label: 'Site photo', ts: Date.now() });
+        HB.store.updateBore(b);
+        renderTab(b, 'photos');
+      });
+    };
+    HB.on(body, 'click', '[data-gal]', function (e, t) {
+      var s = shots[parseInt(t.dataset.gal, 10)];
+      if (s) HB.viz.lightbox(s.url, s.label);
+    });
+  }
+
+  /* ---------------- PDF / print report ---------------- */
+
+  function collectShots(b) {
+    var shots = [];
+    (b.rods || []).forEach(function (r) { if (r.photo) shots.push({ url: r.photo, label: 'Rod ' + r.n }); });
+    (b.photos || []).forEach(function (p, i) { shots.push({ url: p.url, label: p.label || ('Photo ' + (i + 1)) }); });
+    return shots;
+  }
+
+  function renderReport(b) {
+    var u = b.units;
+    var p = G.progress(b);
+    var st = HB.STATUS[b.status] || HB.STATUS.planned;
+    var rows = G.computeRods(b).filter(function (r) { return r.logged; });
+    var md = G.maxDepth(b.plan);
+    var pipe = G.num(b.plan.pipeDiameter, 0);
+    function kv(label, val) { return '<div class="rp-kv"><span>' + label + '</span><b>' + val + '</b></div>'; }
+
+    var html = '' +
+      '<div class="rp-title">' +
+        '<div><h1>' + HB.esc(b.name) + '</h1>' +
+          '<div class="rp-sub">' + [b.site, b.customer, b.rig, b.operator].filter(Boolean).map(HB.esc).join(' &middot; ') + '</div></div>' +
+        '<div class="rp-stamp"><span class="badge" style="--c:' + st.color + '">' + st.label + '</span>' +
+          '<div class="rp-date">' + HB.fmt.date(b.date) + '</div></div>' +
+      '</div>' +
+
+      '<h2 class="rp-h">Bore plan</h2>' +
+      '<div class="rp-grid">' +
+        kv('Rod length', HB.fmt.len(b.plan.rodLength, u, 2)) +
+        kv('Run length (horiz.)', HB.fmt.len(p.horizontal, u, 1)) +
+        kv('Hole length (along)', HB.fmt.len(p.alongHole, u, 1)) +
+        kv('Max depth', HB.fmt.len(md, u, 2)) +
+        kv('Entry cover', HB.fmt.len(b.plan.entryDepth, u, 2)) +
+        kv('Exit cover', HB.fmt.len(b.plan.exitDepth, u, 2)) +
+        kv('Pipe \u2300', HB.fmt.dia(b.plan.pipeDiameter)) +
+        kv('Reamer \u2300', HB.fmt.dia(b.plan.reamerDiameter)) +
+        kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
+        kv('Product', HB.esc(b.plan.product || '\u2014')) +
+      '</div>' +
+      ((b.plan.entryGPS || b.plan.exitGPS)
+        ? '<div class="rp-gps">GPS &mdash; entry: ' +
+          (b.plan.entryGPS ? b.plan.entryGPS.lat.toFixed(5) + ', ' + b.plan.entryGPS.lng.toFixed(5) : '\u2014') +
+          ' &middot; exit: ' +
+          (b.plan.exitGPS ? b.plan.exitGPS.lat.toFixed(5) + ', ' + b.plan.exitGPS.lng.toFixed(5) : '\u2014') + '</div>'
+        : '') +
+
+      '<h2 class="rp-h">Profile</h2>' +
+      '<div id="report-profile" class="profile-host"></div>' +
+
+      '<h2 class="rp-h">Rod log <span class="rp-count">' + p.rodCount + ' rods &middot; ' + HB.fmt.pct(p.pct) + ' complete</span></h2>' +
+      (rows.length
+        ? '<table class="rod-table rp-table"><thead><tr><th>Rod</th><th>Station</th><th>Planned</th><th>Depth</th><th>Var</th><th>Incl.</th><th>Bore&nbsp;%</th><th>Depth&nbsp;%</th><th>Note</th></tr></thead><tbody>' +
+          rows.map(function (r) {
+            var vc = Math.abs(r.variance) < 0.15 ? 'ok' : (Math.abs(r.variance) < 0.5 ? 'warn' : 'bad');
+            return '<tr><td><b>' + r.n + '</b></td><td>' + HB.fmt.len(r.station, u, 1) + '</td><td>' + HB.fmt.len(r.planned, u, 2) +
+              '</td><td><b>' + HB.fmt.len(r.depth, u, 2) + '</b></td><td class="' + vc + '">' + (r.variance >= 0 ? '+' : '') + HB.fmt.num(r.variance, 2) +
+              '</td><td>' + HB.fmt.angle(r.inclination) + (r.bendOk === false ? ' \u26A0' : '') +
+              '</td><td>' + HB.fmt.pct(r.borePct, 1) + '</td><td>' + HB.fmt.pct(Math.min(r.depthPct, 999), 0) +
+              '</td><td class="muted">' + HB.esc(r.logged.note || '') + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : '<p class="muted">No rods logged.</p>') +
+
+      (b.utilities.length
+        ? '<h2 class="rp-h">Utilities</h2><table class="rod-table rp-table"><thead><tr><th>Name</th><th>Type</th><th>Station</th><th>Depth</th><th>Crossing</th><th>Cover</th><th>Bore @</th><th>Clearance</th><th>Status</th></tr></thead><tbody>' +
+          b.utilities.map(function (ut) {
+            var c = G.utilityCover(b, ut);
+            var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
+            return '<tr><td>' + HB.esc(ut.name) + '</td><td>' + ty.label + '</td><td>' + HB.fmt.len(ut.station, u, 1) +
+              '</td><td>' + HB.fmt.len(ut.depth, u, 2) + '</td><td>' + (c.crossing === 'over' ? 'bore over' : 'bore under') +
+              '</td><td>' + HB.fmt.len(c.cover, u, 2) + '</td><td>' + HB.fmt.len(c.boreDepth, u, 2) +
+              '</td><td>' + HB.fmt.len(c.clearance, u, 2) + '</td><td>' + c.status + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : '') +
+
+      (b.reaming && b.reaming.length
+        ? '<h2 class="rp-h">Reaming</h2><table class="rod-table rp-table"><thead><tr><th>#</th><th>Reamer \u2300</th><th>Type</th><th>\u00D7 pipe</th><th>Rod</th><th>Date</th><th>Note</th></tr></thead><tbody>' +
+          b.reaming.slice().sort(function (a, z) { return a.diameter - z.diameter; }).map(function (s, i) {
+            return '<tr><td>' + (i + 1) + '</td><td><b>' + HB.fmt.dia(s.diameter) + '</b></td><td>' + ((REAM_TYPES[s.type] || {}).label || s.type) +
+              '</td><td>' + (pipe > 0 ? HB.fmt.num(s.diameter / pipe, 2) + '\u00D7' : '\u2014') + '</td><td>' + (s.rod ? '#' + s.rod : '\u2014') +
+              '</td><td>' + HB.fmt.date(s.date) + '</td><td class="muted">' + HB.esc(s.note || '') + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : '') +
+
+      (b.mud && b.mud.length
+        ? '<h2 class="rp-h">Mud / fluid</h2><table class="rod-table rp-table"><thead><tr><th>Rod</th><th>Fluid</th><th>SG</th><th>Visc</th><th>Vol m\u00B3</th><th>Additives</th><th>Note</th></tr></thead><tbody>' +
+          b.mud.slice().sort(function (a, z) { return (a.ts || 0) - (z.ts || 0); }).map(function (m) {
+            var fl = HB.FLUIDS[m.fluid] || HB.FLUIDS.other;
+            return '<tr><td>' + (m.rod ? '#' + m.rod : '\u2014') + '</td><td>' + fl.label + '</td><td>' + (m.sg || '\u2014') +
+              '</td><td>' + (m.viscosity ? m.viscosity + 's' : '\u2014') + '</td><td>' + (m.volume || '\u2014') +
+              '</td><td>' + HB.esc(m.additives || '') + '</td><td class="muted">' + HB.esc(m.note || '') + '</td></tr>';
+          }).join('') + '</tbody></table>'
+        : '') +
+
+      (function () {
+        var shots = collectShots(b);
+        if (!shots.length) return '';
+        return '<h2 class="rp-h">Locator photos</h2><div class="rp-photos">' +
+          shots.map(function (s) { return '<figure><img src="' + s.url + '" alt=""><figcaption>' + HB.esc(s.label) + '</figcaption></figure>'; }).join('') + '</div>';
+      })() +
+
+      (b.notes ? '<h2 class="rp-h">Notes</h2><p class="rp-notes">' + HB.esc(b.notes) + '</p>' : '') +
+
+      '<div class="rp-foot">HDD Bore &middot; ' + new Date().toLocaleString() + ' &middot; units: ' + HB.unitLabel(u) + ' (diameters in inches)</div>';
+
+    return html;
+  }
+
+  HB.printBore = function (b) {
+    var root = HB.$('#report-root');
+    if (!root) { root = document.createElement('div'); root.id = 'report-root'; document.body.appendChild(root); }
+    root.innerHTML = renderReport(b);
+    // render off-screen at a fixed width so the profile SVG comes out crisp
+    root.style.cssText = 'display:block;position:absolute;left:-10000px;top:0;width:720px;';
+    var ph = root.querySelector('#report-profile');
+    if (ph) HB.viz.profile(ph, b, { interactive: false, showUtilities: true });
+    setTimeout(function () {
+      root.style.cssText = '';
+      document.body.classList.add('printing');
+      window.print();
+      var done = function () { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+      window.addEventListener('afterprint', done);
+    }, 90);
+  };
+
+})(window);

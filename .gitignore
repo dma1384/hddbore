@@ -1,0 +1,10 @@
+# dev-only dependencies (recreate with `npm install`)
+node_modules/
+
+# portable snapshots
+backups/
+
+# misc
+*.log
+.DS_Store
+Thumbs.db

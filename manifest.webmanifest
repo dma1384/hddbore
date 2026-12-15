@@ -1,0 +1,15 @@
+{
+  "name": "HDD Bore — bore logging & planning",
+  "short_name": "HDD Bore",
+  "description": "Log horizontal directional drilling bores from the locator display, plan bore paths, track utilities and see every bore on a satellite map.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#0f2a43",
+  "background_color": "#eef2f6",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
