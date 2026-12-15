@@ -1120,6 +1120,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: rgba(146, 108, 42, .5); stroke-dasharray: 5 3; }
 .ut-hit { display: inline-block; background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
 .rod-table .row-cross td { background: rgba(242, 153, 74, .12); }
+.rod-table .row-rig td { font-style: italic; opacity: .8; border-top: 1px dashed var(--line, #ccc); }
+.rig-box { fill: #a6432f; }
+.rig-string { stroke: #a6432f; stroke-width: 2; }
 
 /* print / PDF report */
 #report-root { display: none; }
@@ -1223,10 +1226,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var d1 = num(plan.exitDepth, 0);
     var a0 = num(plan.entryAngle, 0) * DEG;
     var a1 = num(plan.exitAngle, 0) * DEG;
-    // Tangents expressed as d(depth)/d(t). The entry/exit curves occupy a
-    // fraction of the run (TANGENT_SCALE) and are clamped so the cubic stays
-    // well-behaved (no wild overshoot). Angles of 0 → a clean smooth S-curve.
-    var TANGENT_SCALE = 0.5;
+    // Tangents expressed as d(depth)/d(t). Full-scale entry/exit tangents so
+    // rod 1 penetrates a straight tan(entryAngle) × rodLength from the pit
+    // floor (the curve eases into the flat run after that), clamped so the
+    // cubic stays well-behaved (no wild overshoot). Angles of 0 → smooth S.
+    var TANGENT_SCALE = 1;
     var delta = d1 - d0;
     var cap = 3 * Math.abs(delta);
     var m0 = clampTan(Math.tan(a0) * L * TANGENT_SCALE, delta, cap);
@@ -1386,6 +1390,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     );
     var rows = [];
     var prevDepth = num(bore.plan.entryDepth, 0);   // rod 1 starts at the pit floor
+    var prevPlanned = prevDepth;
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
     for (var n = 1; n <= maxN; n++) {
@@ -1403,6 +1408,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         // inclination of THIS rod vs the previous rod / entry
         inclination: rec ? Math.atan2(num(rec.depth, 0) - prevDepth, rl) / DEG : null,
         grade: grade,
+        planGrade: (planned - prevPlanned) / rl * 100,
         bendPct: grade == null ? null : Math.abs(grade),
         bendOk: (maxBend > 0 && grade != null) ? Math.abs(grade) <= maxBend : true,
         borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
@@ -1410,6 +1416,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         done: !!rec
       };
       rows.push(row);
+      prevPlanned = planned;
       if (rec) prevDepth = num(rec.depth, 0);
     }
     return rows;
@@ -2937,10 +2944,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         '<td><b>' + r.n + '</b></td>' +
         '<td>' + HB.fmt.len(r.station, b.units, 1) + '</td>' +
         '<td>' + HB.fmt.len(horiz, b.units, 1) + '</td>' +
+        '<td>' + (r.planGrade == null ? '\u2014' : HB.fmt.pct(r.planGrade, 1)) + '</td>' +
         '<td><b>' + HB.fmt.len(r.planned, b.units, 2) + '</b></td>' +
         '<td>' + HB.fmt.pct(r.borePct, 0) + '</td>' +
         '<td>' + (r.done ? '\u2713 ' + HB.fmt.len(r.depth, b.units, 2) : '\u2014') + '</td></tr>';
     });
+    var rigRow = '<tr class="row-rig"><td>rig</td><td>0.0</td><td>0.0</td><td>\u2014</td>' +
+      '<td>bit @ ' + HB.fmt.len(G.num(b.plan.entryDepth, 0), b.units, 2) + '</td><td>\u2014</td>' +
+      '<td>drill sits at ground level, string angles into the pit</td></tr>';
     var sp = G.startPlan(b);
     var ok = sp.feasible && sp.userOk !== false;
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
@@ -2961,8 +2972,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
-        '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
-      '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+        '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Pitch %</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
+      '</tr></thead><tbody>' + rigRow + rows.join('') + '</tbody></table></div>';
   }
 
   // Why a user-chosen entry angle cannot land the exit pit (bend-limited).
@@ -4185,6 +4196,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
+    // rig at ground level + the string angling down into the pit to the bit
+    svg.push('<line x1="' + (ex - 26) + '" y1="' + (ey - 10) + '" x2="' + ex + '" y2="' + Y(ed) + '" class="rig-string"/>');
+    svg.push('<rect x="' + (ex - 34) + '" y="' + (ey - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
+    svg.push('<text x="' + (ex - 34) + '" y="' + (ey - 21) + '" class="mk-lbl">rig @ ground</text>');
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
     svg.push('<path d="M' + (xx - 6) + ',' + (xy + 9) + ' L' + (xx + 6) + ',' + (xy + 9) + ' L' + xx + ',' + (xy + 1) + ' Z" class="mk-exit"/>');

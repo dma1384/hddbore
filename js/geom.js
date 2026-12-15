@@ -26,10 +26,11 @@
     var d1 = num(plan.exitDepth, 0);
     var a0 = num(plan.entryAngle, 0) * DEG;
     var a1 = num(plan.exitAngle, 0) * DEG;
-    // Tangents expressed as d(depth)/d(t). The entry/exit curves occupy a
-    // fraction of the run (TANGENT_SCALE) and are clamped so the cubic stays
-    // well-behaved (no wild overshoot). Angles of 0 → a clean smooth S-curve.
-    var TANGENT_SCALE = 0.5;
+    // Tangents expressed as d(depth)/d(t). Full-scale entry/exit tangents so
+    // rod 1 penetrates a straight tan(entryAngle) × rodLength from the pit
+    // floor (the curve eases into the flat run after that), clamped so the
+    // cubic stays well-behaved (no wild overshoot). Angles of 0 → smooth S.
+    var TANGENT_SCALE = 1;
     var delta = d1 - d0;
     var cap = 3 * Math.abs(delta);
     var m0 = clampTan(Math.tan(a0) * L * TANGENT_SCALE, delta, cap);
@@ -189,6 +190,7 @@
     );
     var rows = [];
     var prevDepth = num(bore.plan.entryDepth, 0);   // rod 1 starts at the pit floor
+    var prevPlanned = prevDepth;
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
     for (var n = 1; n <= maxN; n++) {
@@ -206,6 +208,7 @@
         // inclination of THIS rod vs the previous rod / entry
         inclination: rec ? Math.atan2(num(rec.depth, 0) - prevDepth, rl) / DEG : null,
         grade: grade,
+        planGrade: (planned - prevPlanned) / rl * 100,
         bendPct: grade == null ? null : Math.abs(grade),
         bendOk: (maxBend > 0 && grade != null) ? Math.abs(grade) <= maxBend : true,
         borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
@@ -213,6 +216,7 @@
         done: !!rec
       };
       rows.push(row);
+      prevPlanned = planned;
       if (rec) prevDepth = num(rec.depth, 0);
     }
     return rows;

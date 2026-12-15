@@ -281,6 +281,23 @@ ok('control points flag crossings + deepest rod', () => {
   if (!cp.crossRods.length) throw new Error('demo utility should cross a rod');
 });
 
+ok('prelim shows rig row + pitch column + straight rod-1 penetration', () => {
+  const b = HB.store.getBore(bore.id);
+  HB.renderBore(b, { tab: 'plan' });
+  const tbl = w.document.querySelector('#rod-schedule table');
+  if (!tbl) throw new Error('no schedule table');
+  if (tbl.querySelector('thead').textContent.indexOf('Pitch') < 0) throw new Error('no pitch column');
+  if (!tbl.querySelector('.row-rig')) throw new Error('no rig reference row');
+  // rod 1 must penetrate ~a straight tan(angle) × rodLength from the pit floor,
+  // not half of it (regression: half-scale entry tangent)
+  b.plan.entryAngle = 5;
+  const r1 = G.computeRods(b)[0];
+  const straight = Math.tan(5 * Math.PI / 180) * G.rodLength(b);
+  const pen = r1.planned - G.num(b.plan.entryDepth, 0);
+  if (!(pen > straight * 0.7)) throw new Error('rod-1 penetration ' + pen + ' too short vs straight ' + straight);
+  b.plan.entryAngle = 0;
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;
@@ -319,7 +336,7 @@ ok('plan tab shows preliminary rod schedule', () => {
   HB.renderBore(bore, { tab: 'plan' });
   const host = w.document.querySelector('#rod-schedule');
   if (!host) throw new Error('no #rod-schedule in plan tab');
-  const rows = host.querySelectorAll('tbody tr');
+  const rows = host.querySelectorAll('tbody tr:not(.row-rig)');
   const expectRows = G.computeRods(bore).length;   // planned rods (incl. any logged beyond plan)
   if (rows.length !== expectRows) throw new Error('schedule rows ' + rows.length + ' != expected ' + expectRows);
   // first row target depth must match the design curve at 1 rod station

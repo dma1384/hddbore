@@ -55,6 +55,16 @@ centreline; (e) bug: the utility **edit** modal pinned GPS but never live-
 filled its station input (save did) — now fills like the add form, and pinning
 without entry GPS warns instead of silently doing nothing.
 
+**Field-test round 4:** prelim/profile now honour the shore-approach geometry
+(the user's reference photo: rig at ground, string angling into the pit, bit
+at the pit floor). `TANGENT_SCALE` in `makeDepthFn` went 0.5 → **1** so rod 1
+penetrates a straight `tan(entryAngle) × rodLength` from the pit floor instead
+of ~half (this was the “prelim not taking the first rod at entry depth into
+account” complaint). Prelim table gained a **Pitch %** column (`planGrade` per
+rod in `computeRods`) and a **rig reference row** (`.row-rig`: drill at ground,
+bit @ pit depth); the profile draws a **rig box + string line** at ground level
+(`.rig-box`/`.rig-string`). Smoke guards rod-1 penetration ≥ 0.7 × straight.
+
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
    (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a

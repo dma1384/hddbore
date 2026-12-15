@@ -305,10 +305,14 @@
         '<td><b>' + r.n + '</b></td>' +
         '<td>' + HB.fmt.len(r.station, b.units, 1) + '</td>' +
         '<td>' + HB.fmt.len(horiz, b.units, 1) + '</td>' +
+        '<td>' + (r.planGrade == null ? '\u2014' : HB.fmt.pct(r.planGrade, 1)) + '</td>' +
         '<td><b>' + HB.fmt.len(r.planned, b.units, 2) + '</b></td>' +
         '<td>' + HB.fmt.pct(r.borePct, 0) + '</td>' +
         '<td>' + (r.done ? '\u2713 ' + HB.fmt.len(r.depth, b.units, 2) : '\u2014') + '</td></tr>';
     });
+    var rigRow = '<tr class="row-rig"><td>rig</td><td>0.0</td><td>0.0</td><td>\u2014</td>' +
+      '<td>bit @ ' + HB.fmt.len(G.num(b.plan.entryDepth, 0), b.units, 2) + '</td><td>\u2014</td>' +
+      '<td>drill sits at ground level, string angles into the pit</td></tr>';
     var sp = G.startPlan(b);
     var ok = sp.feasible && sp.userOk !== false;
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
@@ -329,8 +333,8 @@
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
-        '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
-      '</tr></thead><tbody>' + rows.join('') + '</tbody></table></div>';
+        '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Pitch %</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
+      '</tr></thead><tbody>' + rigRow + rows.join('') + '</tbody></table></div>';
   }
 
   // Why a user-chosen entry angle cannot land the exit pit (bend-limited).

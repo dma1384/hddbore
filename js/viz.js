@@ -169,6 +169,10 @@
     svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
+    // rig at ground level + the string angling down into the pit to the bit
+    svg.push('<line x1="' + (ex - 26) + '" y1="' + (ey - 10) + '" x2="' + ex + '" y2="' + Y(ed) + '" class="rig-string"/>');
+    svg.push('<rect x="' + (ex - 34) + '" y="' + (ey - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
+    svg.push('<text x="' + (ex - 34) + '" y="' + (ey - 21) + '" class="mk-lbl">rig @ ground</text>');
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
     svg.push('<path d="M' + (xx - 6) + ',' + (xy + 9) + ' L' + (xx + 6) + ',' + (xy + 9) + ' L' + xx + ',' + (xy + 1) + ' Z" class="mk-exit"/>');
