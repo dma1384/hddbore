@@ -14,9 +14,21 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `9b93965` (working tree clean, 39/39 smoke checks green).
+**State:** committed at `57aa4fe` (working tree clean, 44/44 smoke checks green).
 The user is doing **real-world field testing** between sessions; their feedback
-trages into the ideas list below.
+trages into the ideas list below. The round-by-round session log below records
+every change; the open queue is right under it.
+
+**Open queue (agreed with the user, in build order):**
+1. Ground profile builder & survey points (terrain along the alignment).
+2. Backream / fluid estimator on top of the existing mud log.
+3. Share codes (encode a bore to a short hand-over string).
+4. Dead-bore / casing-bore plan types.
+5. Copilot (AI assistant) — needs an online LLM; decide key-based vs skip to
+   keep the app offline-pure.
+
+(Context: the user supplied BoreWise credentials and asked for its feature set;
+their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 
 **Field-test round 1 changes (this session):** standalone `file://` can't do
 camera/GPS (not a secure context) — user tests over the LAN https server instead
@@ -64,6 +76,20 @@ account” complaint). Prelim table gained a **Pitch %** column (`planGrade` per
 rod in `computeRods`) and a **rig reference row** (`.row-rig`: drill at ground,
 bit @ pit depth); the profile draws a **rig box + string line** at ground level
 (`.rig-box`/`.rig-string`). Smoke guards rod-1 penetration ≥ 0.7 × straight.
+
+**Field-test rounds 5–6 (BoreWise parity pass):** **Assisted plan wizard**
+(`HB.assist` in app.js + dashboard button): 6-step interview (entry → exit →
+shot → sizes → utilities → review) that derives run/rods/recommended angle/
+projected exit depth and creates a fully filled bore. Gotchas baked into
+smoke: its create() MUST go through `HB.newBore` (a bare object had no id, so
+the created bore wouldn't open), the step inputs are carried in a `saved`
+closure map (steps re-render), and `coords()` guards steps not yet rendered.
+**Utility depths are now INCHES** everywhere (add/edit forms, wizard, list,
+proximity banner, PDF) with a one-time `_inchUt` migration (bore units ×12 or
+×39.37; demo seeds carry the flag so they never re-convert). **Wizard utility
+GPS fills the station live.** Map fit zoom follows bore length (`fitZoom`:
+<15→z20, <40→z19, <120→z18, else z17; manual zoom to z22, tiles upscale past
+native z19).
 
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
@@ -409,5 +435,6 @@ change** — it's the safety net.
 - **Git repo** in this folder — history: `cb7d2cd` (initial app) → `9b93965`
   (everything since: PDF map, schedule, theme, PWA/install/cert, standalone build).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
-  `node_modules`). Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
+  `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
+  Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
 - `node_modules` is dev-only (jsdom, selfsigned, node-forge) — recreate with `npm install`.
