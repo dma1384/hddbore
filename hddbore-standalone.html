@@ -3540,11 +3540,24 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         ' \u2014 edit the utility (cover/depth/side) or delete the auto target to change them.</div>';
     }
     var ep = G.entryPitch(b.plan);
-    var sbTxt = isFinite(ep.setback)
-      ? 'rig sits ~' + HB.fmt.len(ep.setback, b.units, 0) + ' back (setback = pit \u00F7 tan angle)'
-      : 'rig effectively at the bit\u2019s level (aim \u2264 0\u00B0)';
-    check += '<div class="hint" style="margin:6px 0 0">Rig + string + rod 1 = <b>one assembly</b> @ ' + HB.fmt.num(ep.deg, 1) + '\u00B0 (' + HB.fmt.pct(ep.pct, 1) + ') \u2014 ' + sbTxt +
-      (maxBend2 > 0 ? '; every rod after rod 1 adjusts within max rod bend ' + HB.fmt.pct(maxBend2, 1) + '.' : '.') + '</div>';
+    var pitD = G.num(b.plan.entryDepth, 0);
+    var tail, levelWarn = '';
+    if (pitD <= 0.001) {
+      tail = 'no pit \u2014 rig and bit at the same level';
+    } else if (isFinite(ep.setback)) {
+      tail = 'the rig sits ~' + HB.fmt.len(ep.setback, b.units, 0) + ' back from the bit (pit \u00F7 tan angle)';
+    } else {
+      // a level/upward aim can't reach a pit floor — the string must angle down
+      levelWarn = '<div class="bend-warn">\u26A0 The string has to angle down to reach the pit floor (' +
+        HB.fmt.len(pitD, b.units, 1) + ' deep), so the aim can\u2019t be level or upward. Set an entry angle ' +
+        '(e.g. 4\u20138\u00B0 \u2014 the rig then sits pit \u00F7 tan(angle) back), or plan the bore without a pit.</div>';
+      tail = '';
+    }
+    check += '<div class="hint" style="margin:6px 0 0">Rig, string and rod 1 are <b>one piece of equipment</b> \u2014 all three sit at <b>' +
+      HB.fmt.num(ep.deg, 1) + '\u00B0 (' + HB.fmt.pct(ep.pct, 1) + ' grade)</b>' +
+      (tail ? ' \u2014 ' + tail : '') +
+      (maxBend2 > 0 ? '; from rod 2 on, each rod may change angle by up to max rod bend (' + HB.fmt.pct(maxBend2, 1) + ')' : '') +
+      '.</div>' + levelWarn;
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
