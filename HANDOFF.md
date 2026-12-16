@@ -14,8 +14,9 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `3e1c899` (working tree clean, 56/56 smoke checks green).
-Build stamp **2026.12.16.15**, service worker **v16**, standalone rebuilt (436 KB).
+**State:** committed at `607e6fe` (working tree clean, **57/57** smoke checks
+green). Build stamp **2026.12.16.16**, service worker **v17**, standalone
+rebuilt (439 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -260,7 +261,17 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-11 field-feedback
+**Session history (what changed lately, newest first):** round-11b
+**rig-setback lever** (Plan tab, `#rig-lever` under the angle fields —
+user asked for "the levers option"): readout "Rig sits ≈ X from the pit ·
+setback = pit ÷ tan(angle)" (+ lift note when the 8° minimum applies) and
+tappable steeper-angle chips 10–40° each showing the resulting setback, plus
+"↩ recommendation" to clear a typed angle. Chips set `plan.entryAngle`
+(+_anglesTouched) in place and live-sync the angle input — NO setback input
+(that field was retracted round 8; the ANGLE stays the user's lever). Hidden
+when pit = 0. Renders via `refreshPlanDerived` so GPS/measure/target updates
+keep it in sync; smoke guard "rig-setback lever…" (count 56→57).
+round-11 field-feedback
 fix (entry-pit void moved to the RIG side of the bit — the drawn entry was at
 the pit's LEFT edge but the bit breaks into undisturbed ground at the pit's FAR
 (right) wall, so void now spans station sl−pitW → sl, width clamped by sl, label
@@ -285,7 +296,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (56 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (57 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -571,7 +582,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (56 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (57 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
