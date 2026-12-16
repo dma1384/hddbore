@@ -232,11 +232,19 @@
     var prevPlanned = prevDepth;
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
+    // The rig, the string and rod 1 are ONE rigid assembly at the entry angle:
+    // rod 1 follows the rig and is exempt from the bend limit. From rod 2 on
+    // the bend actuator steers — each rod's grade must stay within the cap and
+    // change by no more than the cap from the previous rod.
+    var rigG = Math.tan(effAngles(bore.plan).a0 * DEG) * 100;
+    var prevGrade = null;
     for (var n = 1; n <= maxN; n++) {
       var station = n * rl;
       var rec = logged[n] || null;
       var planned = plannedDepthAtStation(bore.plan, station);
       var grade = rec ? ((num(rec.depth, 0) - prevDepth) / rl) * 100 : null;
+      // bend = angle change vs the previous rod (rod 1 vs the rig's aim)
+      var bend = grade == null ? null : Math.abs(grade - (prevGrade == null ? rigG : prevGrade));
       var row = {
         n: n,
         station: station,
@@ -248,15 +256,16 @@
         inclination: rec ? Math.atan2(num(rec.depth, 0) - prevDepth, rl) / DEG : null,
         grade: grade,
         planGrade: (planned - prevPlanned) / rl * 100,
-        bendPct: grade == null ? null : Math.abs(grade),
-        bendOk: (maxBend > 0 && grade != null) ? Math.abs(grade) <= maxBend : true,
+        bendPct: bend,
+        bendOk: (maxBend > 0 && n > 1 && grade != null && bend != null)
+          ? (Math.abs(grade) <= maxBend + 1e-9 && bend <= maxBend + 1e-9) : true,
         borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
         depthPct: (Math.abs(num(rec ? rec.depth : 0, 0)) / target) * 100,
         done: !!rec
       };
       rows.push(row);
       prevPlanned = planned;
-      if (rec) prevDepth = num(rec.depth, 0);
+      if (rec) { prevDepth = num(rec.depth, 0); prevGrade = grade; }
     }
     return rows;
   }
@@ -280,11 +289,13 @@
 
   /* ---------- start-grade feasibility (preliminary schedule) ---------- */
 
-  // The rig sits at ground level and the bit enters the ground at the pit
-  // floor (entryDepth). A rod's grade is its depth change as a % of rod
-  // length; maxRodBend caps the grade of any single rod (0 = off).
-  // Returns the recommended entry ANGLE (deg) plus whether the user's own
-  // entry angle can still land the hole in the exit pit within that cap.
+  // The rig, the string and rod 1 are ONE rigid assembly: the operator aims
+  // the rig and rod 1 continues at the same angle (the entry angle) — rod 1
+  // is exempt from the bend limit because it IS the rig's angle. From rod 2
+  // on the bend actuator steers: each rod's grade must stay within
+  // maxRodBend AND change by no more than maxRodBend from the previous rod
+  // (0 = off). Returns the recommended aim angle plus whether the user's own
+  // aim can still land the hole in the exit pit under those limits.
   function startPlan(bore) {
     var plan = bore.plan || {};
     var rl = rodLength(bore);
@@ -293,42 +304,52 @@
     var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
-    var maxG = cap > 0 ? cap : Infinity;
     var delta = d1 - d0;                               // depth still to gain/lose
     var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
-    var recG = Math.max(-maxG, Math.min(maxG, avgG));
+    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avgG)) : avgG;
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
       recAngle: Math.atan(recG / 100) / DEG,
       feasible: true,
-      userSet: false, userAngle: null, userOk: null,
+      userSet: false, userAngle: null, userOk: null, userReason: '',
       projected: d1, reason: ''
     };
-    // steepest/shallowest the hole can get rod-by-rod within the cap
-    var reach = n * rl * (cap > 0 ? cap : Infinity) / 100;
-    if (isFinite(reach) && Math.abs(delta) > reach + 1e-9) {
-      res.feasible = false;
-      res.projected = d0 + Math.sign(delta) * reach;
-      res.reason = 'cap';
+    if (cap <= 0) return res;                          // no bend limit → anything steers
+    // Reachable depth band at the last rod, given rod 1's grade g0 (the rig's
+    // aim). Greedy extremes: at every rod take the steepest / shallowest grade
+    // still allowed by BOTH limits. null = the next rod cannot be placed at
+    // all (the aim is so far off that steering back violates the bend limit).
+    function band(g0) {
+      var lo = g0, hi = g0, sumLo = 0, sumHi = 0, k;
+      for (k = 2; k <= n; k++) {
+        hi = Math.min(cap, hi + cap);
+        lo = Math.max(-cap, lo - cap);
+        if (lo > hi) return null;
+        sumLo += lo; sumHi += hi;
+      }
+      return {
+        min: d0 + (rl / 100) * (g0 + sumLo),
+        max: d0 + (rl / 100) * (g0 + sumHi),
+        end1: d0 + (rl / 100) * g0                     // depth at the end of rod 1
+      };
     }
+    function verdict(g0) {
+      var bd = band(g0);
+      if (!bd) return { ok: false, reason: 'kink', projected: d0 + (rl / 100) * g0 };
+      if (d1 > bd.max + 1e-9) return { ok: false, reason: 'shallow', projected: bd.max };
+      if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };
+      return { ok: true, reason: '', projected: d1 };
+    }
+    var v0 = verdict(recG);
+    res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
     var ua = plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
-      var g1 = Math.tan(parseFloat(ua) * DEG) * 100;   // rod-1 grade of the user's angle
       res.userSet = true; res.userAngle = parseFloat(ua);
-      if (res.feasible) {
-        var depth1 = d0 + (g1 / 100) * rl;
-        var slack = (n - 1) * rl * (cap > 0 ? cap : Infinity) / 100;
-        var miss = Math.abs(d1 - depth1) > slack + 1e-9;
-        var overCap = Math.abs(g1) > maxG + 1e-9;
-        if (overCap || miss) {
-          res.userOk = false;
-          res.reason = overCap ? 'overcap' : (d1 > depth1 ? 'shallow' : 'steep');
-          res.projected = depth1 + Math.max(-slack, Math.min(slack, d1 - depth1));
-        } else {
-          res.userOk = true;
-          res.projected = d1;
-        }
-      } else res.userOk = false;
+      var v1 = verdict(Math.tan(parseFloat(ua) * DEG) * 100);
+      res.userOk = v1.ok;
+      res.userReason = v1.ok ? '' : v1.reason;
+      // when the rec lands but the user's aim doesn't, report where THEIR aim ends up
+      if (!v1.ok && res.feasible) res.projected = v1.projected;
     }
     return res;
   }
@@ -522,19 +543,19 @@
     return changed;
   }
 
-  // Entry pitch INCLUDING the rig string: the straight line rig(0,0) → bit
-  // (setback, pit depth) → rod-1 end. The string segment (atan(pit/setback))
-  // is part of what the crew means by "entry pitch", so report it separately
-  // from the underground rod angle the locator reads.
+  // The rig, the string and rod 1 are ONE rigid assembly: a single straight
+  // line at the entry angle from the rig pivot (on the surface, behind the
+  // pit) through the bit (pit floor) to the end of rod 1. There is no
+  // separate "string angle" — the pivot sits where that line meets the
+  // surface, so setback = pit depth ÷ tan(entry angle).
   function entryPitch(plan) {
     var a = effAngles(plan).a0 * DEG;
-    var rl = num(plan.rodLength, 0);
-    var run = num(plan.rigSetback, 1) + rl * Math.cos(a);
-    var drop = num(plan.entryDepth, 0) + rl * Math.sin(a);
+    var setback = a > 0.001 ? num(plan.entryDepth, 0) / Math.tan(a) : Infinity;
     return {
-      deg: Math.atan2(drop, run) / DEG,
-      pct: run > 0 ? (drop / run) * 100 : 0,
-      stringDeg: num(plan.rigSetback, 1) > 0.001 ? Math.atan(num(plan.entryDepth, 0) / num(plan.rigSetback, 1)) / DEG : 90
+      deg: a / DEG,
+      pct: Math.tan(a) * 100,
+      setback: setback,
+      stringDeg: a / DEG           // same line — kept for labels/callers
     };
   }
 

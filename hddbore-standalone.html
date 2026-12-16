@@ -1440,11 +1440,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var prevPlanned = prevDepth;
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
+    // The rig, the string and rod 1 are ONE rigid assembly at the entry angle:
+    // rod 1 follows the rig and is exempt from the bend limit. From rod 2 on
+    // the bend actuator steers — each rod's grade must stay within the cap and
+    // change by no more than the cap from the previous rod.
+    var rigG = Math.tan(effAngles(bore.plan).a0 * DEG) * 100;
+    var prevGrade = null;
     for (var n = 1; n <= maxN; n++) {
       var station = n * rl;
       var rec = logged[n] || null;
       var planned = plannedDepthAtStation(bore.plan, station);
       var grade = rec ? ((num(rec.depth, 0) - prevDepth) / rl) * 100 : null;
+      // bend = angle change vs the previous rod (rod 1 vs the rig's aim)
+      var bend = grade == null ? null : Math.abs(grade - (prevGrade == null ? rigG : prevGrade));
       var row = {
         n: n,
         station: station,
@@ -1456,15 +1464,16 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         inclination: rec ? Math.atan2(num(rec.depth, 0) - prevDepth, rl) / DEG : null,
         grade: grade,
         planGrade: (planned - prevPlanned) / rl * 100,
-        bendPct: grade == null ? null : Math.abs(grade),
-        bendOk: (maxBend > 0 && grade != null) ? Math.abs(grade) <= maxBend : true,
+        bendPct: bend,
+        bendOk: (maxBend > 0 && n > 1 && grade != null && bend != null)
+          ? (Math.abs(grade) <= maxBend + 1e-9 && bend <= maxBend + 1e-9) : true,
         borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
         depthPct: (Math.abs(num(rec ? rec.depth : 0, 0)) / target) * 100,
         done: !!rec
       };
       rows.push(row);
       prevPlanned = planned;
-      if (rec) prevDepth = num(rec.depth, 0);
+      if (rec) { prevDepth = num(rec.depth, 0); prevGrade = grade; }
     }
     return rows;
   }
@@ -1488,11 +1497,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   /* ---------- start-grade feasibility (preliminary schedule) ---------- */
 
-  // The rig sits at ground level and the bit enters the ground at the pit
-  // floor (entryDepth). A rod's grade is its depth change as a % of rod
-  // length; maxRodBend caps the grade of any single rod (0 = off).
-  // Returns the recommended entry ANGLE (deg) plus whether the user's own
-  // entry angle can still land the hole in the exit pit within that cap.
+  // The rig, the string and rod 1 are ONE rigid assembly: the operator aims
+  // the rig and rod 1 continues at the same angle (the entry angle) — rod 1
+  // is exempt from the bend limit because it IS the rig's angle. From rod 2
+  // on the bend actuator steers: each rod's grade must stay within
+  // maxRodBend AND change by no more than maxRodBend from the previous rod
+  // (0 = off). Returns the recommended aim angle plus whether the user's own
+  // aim can still land the hole in the exit pit under those limits.
   function startPlan(bore) {
     var plan = bore.plan || {};
     var rl = rodLength(bore);
@@ -1501,42 +1512,52 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
-    var maxG = cap > 0 ? cap : Infinity;
     var delta = d1 - d0;                               // depth still to gain/lose
     var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
-    var recG = Math.max(-maxG, Math.min(maxG, avgG));
+    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avgG)) : avgG;
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
       recAngle: Math.atan(recG / 100) / DEG,
       feasible: true,
-      userSet: false, userAngle: null, userOk: null,
+      userSet: false, userAngle: null, userOk: null, userReason: '',
       projected: d1, reason: ''
     };
-    // steepest/shallowest the hole can get rod-by-rod within the cap
-    var reach = n * rl * (cap > 0 ? cap : Infinity) / 100;
-    if (isFinite(reach) && Math.abs(delta) > reach + 1e-9) {
-      res.feasible = false;
-      res.projected = d0 + Math.sign(delta) * reach;
-      res.reason = 'cap';
+    if (cap <= 0) return res;                          // no bend limit → anything steers
+    // Reachable depth band at the last rod, given rod 1's grade g0 (the rig's
+    // aim). Greedy extremes: at every rod take the steepest / shallowest grade
+    // still allowed by BOTH limits. null = the next rod cannot be placed at
+    // all (the aim is so far off that steering back violates the bend limit).
+    function band(g0) {
+      var lo = g0, hi = g0, sumLo = 0, sumHi = 0, k;
+      for (k = 2; k <= n; k++) {
+        hi = Math.min(cap, hi + cap);
+        lo = Math.max(-cap, lo - cap);
+        if (lo > hi) return null;
+        sumLo += lo; sumHi += hi;
+      }
+      return {
+        min: d0 + (rl / 100) * (g0 + sumLo),
+        max: d0 + (rl / 100) * (g0 + sumHi),
+        end1: d0 + (rl / 100) * g0                     // depth at the end of rod 1
+      };
     }
+    function verdict(g0) {
+      var bd = band(g0);
+      if (!bd) return { ok: false, reason: 'kink', projected: d0 + (rl / 100) * g0 };
+      if (d1 > bd.max + 1e-9) return { ok: false, reason: 'shallow', projected: bd.max };
+      if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };
+      return { ok: true, reason: '', projected: d1 };
+    }
+    var v0 = verdict(recG);
+    res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
     var ua = plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
-      var g1 = Math.tan(parseFloat(ua) * DEG) * 100;   // rod-1 grade of the user's angle
       res.userSet = true; res.userAngle = parseFloat(ua);
-      if (res.feasible) {
-        var depth1 = d0 + (g1 / 100) * rl;
-        var slack = (n - 1) * rl * (cap > 0 ? cap : Infinity) / 100;
-        var miss = Math.abs(d1 - depth1) > slack + 1e-9;
-        var overCap = Math.abs(g1) > maxG + 1e-9;
-        if (overCap || miss) {
-          res.userOk = false;
-          res.reason = overCap ? 'overcap' : (d1 > depth1 ? 'shallow' : 'steep');
-          res.projected = depth1 + Math.max(-slack, Math.min(slack, d1 - depth1));
-        } else {
-          res.userOk = true;
-          res.projected = d1;
-        }
-      } else res.userOk = false;
+      var v1 = verdict(Math.tan(parseFloat(ua) * DEG) * 100);
+      res.userOk = v1.ok;
+      res.userReason = v1.ok ? '' : v1.reason;
+      // when the rec lands but the user's aim doesn't, report where THEIR aim ends up
+      if (!v1.ok && res.feasible) res.projected = v1.projected;
     }
     return res;
   }
@@ -1730,19 +1751,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     return changed;
   }
 
-  // Entry pitch INCLUDING the rig string: the straight line rig(0,0) → bit
-  // (setback, pit depth) → rod-1 end. The string segment (atan(pit/setback))
-  // is part of what the crew means by "entry pitch", so report it separately
-  // from the underground rod angle the locator reads.
+  // The rig, the string and rod 1 are ONE rigid assembly: a single straight
+  // line at the entry angle from the rig pivot (on the surface, behind the
+  // pit) through the bit (pit floor) to the end of rod 1. There is no
+  // separate "string angle" — the pivot sits where that line meets the
+  // surface, so setback = pit depth ÷ tan(entry angle).
   function entryPitch(plan) {
     var a = effAngles(plan).a0 * DEG;
-    var rl = num(plan.rodLength, 0);
-    var run = num(plan.rigSetback, 1) + rl * Math.cos(a);
-    var drop = num(plan.entryDepth, 0) + rl * Math.sin(a);
+    var setback = a > 0.001 ? num(plan.entryDepth, 0) / Math.tan(a) : Infinity;
     return {
-      deg: Math.atan2(drop, run) / DEG,
-      pct: run > 0 ? (drop / run) * 100 : 0,
-      stringDeg: num(plan.rigSetback, 1) > 0.001 ? Math.atan(num(plan.entryDepth, 0) / num(plan.rigSetback, 1)) / DEG : 90
+      deg: a / DEG,
+      pct: Math.tan(a) * 100,
+      setback: setback,
+      stringDeg: a / DEG           // same line — kept for labels/callers
     };
   }
 
@@ -2197,7 +2218,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.5';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.6';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -2230,7 +2251,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         exitAngle: null,
         pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
         reamerDiameter: null,  // blank = recommended (1.5× pipe ⌀)
-        rigSetback: 1,         // horizontal rig→soil-entry distance (rig = 0)
         maxRodBend: s.defMaxRodBend != null ? s.defMaxRodBend : 0,    // % — 0 = off
         product: '',
         entryGPS: null,
@@ -3179,10 +3199,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             planNum('Run length (horizontal)', 'horizontalLength', b, 1) +
           '</div>' +
           '<div class="grid2">' +
-            planNum('Rig setback from entry (rig = 0)', 'rigSetback', b, 0.5) +
-            '<span></span>' +
-          '</div>' +
-          '<div class="grid2">' +
             planNum('Entry pit depth (dig)', 'entryDepth', b, 0.1) +
             planNum('Exit depth (cover)', 'exitDepth', b, 0.1) +
           '</div>' +
@@ -3198,7 +3214,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
-          '<p class="hint">Diameters are in <b>inches</b>. Max rod bend = largest allowed change in depth per rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). The rig sits at ground level and the <b>bit enters the ground at the pit floor</b>: the entry angle is rod 1\u2019s angle, and the preliminary schedule works out the recommended angle plus the projected depth at the exit pit. Angles optional; 0 = smooth S-curve.</p>' +
+          '<p class="hint">Diameters are in <b>inches</b>. The rig, string and rod 1 are <b>one assembly</b>: the entry angle is the rig\u2019s aim and rod 1 continues at the same angle — the rig sits pit depth ÷ tan(angle) back from the bit (derived, not a free knob). Max rod bend governs every rod after rod 1: its grade, and its change of angle from the previous rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). The <b>bit enters the ground at the pit floor</b>; the preliminary schedule recommends an aim angle and projects the depth at the exit pit. Angles optional; blank = follow the recommendation.</p>' +
         '</div>' +
 
         '<div class="panel">' +
@@ -3480,26 +3496,35 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
       (sp.feasible
         ? (HB.anglePct()
-            ? 'Recommended pitch <b>' + HB.fmt.pct(sp.recGrade, 1) + '</b> (' + HB.fmt.num(sp.recAngle, 1) + '\u00B0)'
-            : 'Recommended entry angle <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') + ' over ' + sp.rods + ' rods \u2014 projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
+            ? 'Aim the rig at <b>' + HB.fmt.pct(sp.recGrade, 1) + '</b> (' + HB.fmt.num(sp.recAngle, 1) + '\u00B0)'
+            : 'Aim the rig at <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') + ' \u2014 rig, string and rod 1 are one assembly at that angle; rods 2\u2013' + sp.rods + ' steer within max rod bend. Projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
-              ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2713 lands in the exit pit.'
-              : ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry \u2014 ' + startFailText(sp, b))
+              ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim \u2014 rod 1 follows it \u2014 lands in the exit pit.'
+              : ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim \u2014 ' + startFailText(sp, b))
             : '')
         : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
-          (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 entry fails too.' : '')) +
+          (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim fails too.' : '')) +
       '</div>';
     var cpBits = [];
     if (cp.crossRods.length) cpBits.push('utility crossings at rod' + (cp.crossRods.length === 1 ? '' : 's') + ' ' + cp.crossRods.join(', '));
     if (cp.maxDepthRod) cpBits.push('deepest at rod ' + cp.maxDepthRod);
     if (cpBits.length) check += '<div class="hint" style="margin:6px 0 0">Control points: ' + cpBits.join(' \u00B7 ') + '.</div>';
     var maxBend2 = G.num(b.plan.maxRodBend, 0);
-    var overRods = rowsAll.filter(function (r) { return maxBend2 > 0 && r.planGrade != null && Math.abs(r.planGrade) > maxBend2; });
+    // Rod 1 follows the rig (exempt); from rod 2 on the design must stay
+    // within the grade cap AND change by no more than the cap per rod.
+    var rigG2 = Math.tan(G.effAngles(b.plan).a0 * G.DEG) * 100;
+    var prevPG = rigG2;
+    var overRods = [];
+    rowsAll.forEach(function (r) {
+      if (maxBend2 > 0 && r.n > 1 && r.planGrade != null &&
+          (Math.abs(r.planGrade) > maxBend2 + 1e-9 || Math.abs(r.planGrade - prevPG) > maxBend2 + 1e-9)) overRods.push(r);
+      if (r.planGrade != null) prevPG = r.planGrade;
+    });
     if (overRods.length) {
       check += '<div class="bend-warn">\u26A0 Rod' + (overRods.length === 1 ? '' : 's') + ' ' +
         overRods.map(function (r) { return r.n; }).join(', ') + ' exceed max rod bend (' + HB.fmt.pct(maxBend2, 1) +
-        ') on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
+        ' \u2014 grade or change vs the previous rod) on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
     }
     var proxHits = (b.utilities || []).map(function (ut) { return { ut: ut, pr: G.utilityProximity(b, ut) }; })
       .filter(function (x) { return x.pr && x.pr.hit; });
@@ -3515,9 +3540,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         ' \u2014 edit the utility (cover/depth/side) or delete the auto target to change them.</div>';
     }
     var ep = G.entryPitch(b.plan);
-    check += '<div class="hint" style="margin:6px 0 0">Entry pitch incl. rig string: <b>' + HB.fmt.pct(ep.pct, 1) + '</b> (' +
-      HB.fmt.num(ep.deg, 1) + '\u00B0) \u2014 string segment ' + HB.fmt.num(ep.stringDeg, 0) +
-      '\u00B0 (rig 0 \u2192 bit), underground rod 1 ' + HB.fmt.pct(G.startPlan(b).recGrade, 1) + '.</div>';
+    var sbTxt = isFinite(ep.setback)
+      ? 'rig sits ~' + HB.fmt.len(ep.setback, b.units, 0) + ' back (setback = pit \u00F7 tan angle)'
+      : 'rig effectively at the bit\u2019s level (aim \u2264 0\u00B0)';
+    check += '<div class="hint" style="margin:6px 0 0">Rig + string + rod 1 = <b>one assembly</b> @ ' + HB.fmt.num(ep.deg, 1) + '\u00B0 (' + HB.fmt.pct(ep.pct, 1) + ') \u2014 ' + sbTxt +
+      (maxBend2 > 0 ? '; every rod after rod 1 adjusts within max rod bend ' + HB.fmt.pct(maxBend2, 1) + '.' : '.') + '</div>';
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
@@ -3525,12 +3552,14 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       '</tr></thead><tbody>' + rigRow + rows.join('') + '</tbody></table></div>';
   }
 
-  // Why a user-chosen entry angle cannot land the exit pit (bend-limited).
+  // Why a user-chosen rig aim cannot land the exit pit (bend-limited steering).
   function startFailText(sp, b) {
     var tgt = HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 1);
-    if (sp.reason === 'overcap') return 'its rod-1 grade exceeds the max rod bend of ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + '.';
-    if (sp.reason === 'shallow') return 'is too shallow \u2014 the remaining rods project only to ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit within the bend limit.';
-    return 'is too steep \u2014 the hole projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ' and cannot climb back to the ' + tgt + ' exit pit within the bend limit.';
+    var capTxt = HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1);
+    var reason = sp.userReason || sp.reason;
+    if (reason === 'kink') return 'cannot be steered back \u2014 the next rod would have to change angle by more than the max rod bend of ' + capTxt + ' (rod 1 ends at ' + HB.fmt.len(sp.projected, b.units, 1) + ', the exit pit needs ' + tgt + ').';
+    if (reason === 'shallow') return 'is too shallow \u2014 steering within the max rod bend of ' + capTxt + ' only reaches ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit.';
+    return 'is too steep \u2014 the hole cannot climb back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
@@ -3786,8 +3815,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var over = logged.filter(function (r) { return r.bendOk === false; });
     var bannerHtml = (maxBend > 0 && over.length)
       ? '<div class="bend-warn">\u26A0 ' + over.length + ' rod' + (over.length > 1 ? 's' : '') +
-        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + '): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
-      : (maxBend > 0 ? '<div class="bend-ok">Max rod bend ' + HB.fmt.pct(maxBend, 1) + ' — all rods within limit</div>' : '');
+        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + ' \u2014 grade or change vs previous rod): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
+      : (maxBend > 0 ? '<div class="bend-ok">Max rod bend ' + HB.fmt.pct(maxBend, 1) + ' — all rods within limit (rod 1 follows the rig)</div>' : '');
 
     var html = bannerHtml + '<table class="rod-table"><thead><tr>' +
       '<th>Rod</th><th>Station</th><th>Planned</th><th>Depth</th><th>Var</th>' +
@@ -4507,7 +4536,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
         kv('Product', HB.esc(b.plan.product || '\u2014')) +
         kv('811 / One Call ticket', HB.esc(b.ticket || '\u2014')) +
-        kv('Entry pitch incl. rig string', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)') +
+        kv('Rig + rod 1 (one assembly)', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)' +
+          (isFinite(G.entryPitch(b.plan).setback) ? ' \u00B7 setback ' + HB.fmt.len(G.entryPitch(b.plan).setback, u, 1) : '')) +
         (b.plan.targets || []).map(function (tg) {
           var st = G.stationFromHorizontal(b.plan, tg.horiz);
           return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 req ' + HB.fmt.len(tg.depth, u, 2) +
@@ -4665,7 +4695,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     maxD *= 1.18;
     if (maxD <= 0) maxD = 1;
 
-    var rigM = Math.max(0, G.num(plan.rigSetback, 1));
+    // Rig + string + rod 1 are ONE straight line at the entry angle: the pivot
+    // sits where that line meets the surface (setback = pit ÷ tan A), clamped
+    // so a very shallow aim can't blow the plot scale up.
+    var ea = G.effAngles(plan);
+    var ra = ea.a0 * Math.PI / 180;
+    var sbTrue = ra > 0.002 ? G.num(plan.entryDepth, 0) / Math.tan(ra) : Infinity;
+    var rigM = Math.max(0, Math.min(sbTrue, Math.max(3 * G.rodLength(bore), total * 0.35, G.num(plan.entryDepth, 0) * 2)));
     var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
@@ -4797,25 +4833,23 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
-    // Rig string + rod 1 as ONE straight line at the entry angle: the rig
-    // pivot sits behind the bit at ground level so the string pivot→bit runs
-    // at that angle, and rod 1 continues collinear underground before the
-    // design curve eases away from it.
-    var ea = G.effAngles(plan);
-    var ra = ea.a0 * Math.PI / 180;
+    // Rig + string + rod 1: ONE straight line at the entry angle (the rig's
+    // aim). The pivot sits at the derived setback so string, bit and rod 1
+    // are collinear; when the setback is clamped for scale the label shows
+    // both angles honestly.
     var tanA = Math.tan(ra);
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
-    // rig = horizontal 0 at the left edge; the string pivot→bit runs at its
-    // true atan(pit depth / setback) angle, rod 1 continues collinear
-    // underground at the entry angle
     var pivotX = X(-rigM);
-    var strA = rigM > 0.001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
+    var strA = rigM > 0.0001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
+    var collinear = Math.abs(strA - ea.a0) <= 0.5;
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
     // rig 0 sits ON the ground line: box bottom at depth 0, tick through it
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + (Y(0) - 5).toFixed(1) + '" x2="' + pivotX.toFixed(1) + '" y2="' + (Y(0) + 5).toFixed(1) + '" class="grid"/>');
     svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 10) + '" width="18" height="10" rx="2" class="rig-box"/>');
-    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">rig 0 @ ground \u00B7 string ' + strA.toFixed(0) + '\u00B0</text>');
+    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">' +
+      (collinear ? 'rig + string @ ' + HB.fmt.angle(ea.a0)
+                 : 'rig 0 @ ground \u00B7 string ' + strA.toFixed(0) + '\u00B0 \u00B7 rod 1 @ ' + HB.fmt.angle(ea.a0)) + '</text>');
     var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
     var tx2 = ex + u1 * pxUH;
     var ty2 = Y(ed) + u1 * tanA * pxUV;

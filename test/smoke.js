@@ -224,6 +224,21 @@ ok('max rod bend flags over-bend rods', () => {
   if (!over.length) throw new Error('expected rods over a 0.05% bend limit');
   if (over[0].bendPct == null) throw new Error('bendPct missing');
   b.plan.maxRodBend = 8;                        // restore demo value
+  // rod 1 follows the rig (exempt); the bend limit catches a kink from rod 2 on
+  const rl = G.rodLength(b);
+  const aim = 4 * Math.PI / 180;
+  const kb = {
+    units: 'm',
+    plan: { rodLength: rl, horizontalLength: 60, entryDepth: 2, exitDepth: 4, entryAngle: 4, exitAngle: -4, maxRodBend: 5 },
+    rods: [
+      { n: 1, depth: +(2 + rl * Math.tan(aim)).toFixed(4) },           // on the rig line
+      { n: 2, depth: +(2 + rl * Math.tan(aim) + rl * 0.4).toFixed(4) } // sudden 40% grade
+    ]
+  };
+  const krows = G.computeRods(kb);
+  if (krows[0].bendOk !== true) throw new Error('rod 1 follows the rig — never flagged');
+  if (krows[1].bendOk !== false) throw new Error('rod 2 kink must be flagged');
+  if (!(krows[1].bendPct > 30)) throw new Error('bendPct should be the angle change: ' + krows[1].bendPct);
 });
 
 ok('entry-angle feasibility maths', () => {
@@ -235,8 +250,10 @@ ok('entry-angle feasibility maths', () => {
   if (!sp.feasible) throw new Error('demo bore should be feasible: ' + JSON.stringify(sp));
   if (Math.abs(sp.recGrade - wantG) > 1e-9) throw new Error('rec grade ' + sp.recGrade + ' != ' + wantG);
   if (Math.abs(sp.recAngle - Math.atan(wantG / 100) / G.DEG) > 1e-9) throw new Error('rec angle mismatch');
-  b.plan.entryAngle = 45;                       // rod-1 grade way over the cap
+  b.plan.entryAngle = 45;                       // rig aim way off — can't steer back within the cap
   if (G.startPlan(b).userOk !== false) throw new Error('45° entry should be impossible');
+  b.plan.entryAngle = +sp.recAngle.toFixed(2);  // the recommended aim must land
+  if (G.startPlan(b).userOk !== true) throw new Error('recommended aim should be feasible');
   b.plan.entryAngle = 0;
   const keep = b.plan.maxRodBend;
   b.plan.maxRodBend = 0.5;                      // cap too tight for the geometry
@@ -456,13 +473,18 @@ ok('auto-avoid reroutes clashing utilities, never proximity-only ones', () => {
   }
 });
 
-ok('entry pitch includes the rig string segment', () => {
-  const plan = { rodLength: 10, rigSetback: 1, entryDepth: 4, entryAngle: 0, exitDepth: 8, horizontalLength: 100 };
+ok('rig + rod 1 are one assembly at the entry angle', () => {
+  const plan = { rodLength: 10, entryDepth: 4, entryAngle: 45, exitDepth: 8, horizontalLength: 100 };
   const ep = G.entryPitch(plan);
-  // rig(0,0) → rod-1 end (run 1+10, drop 4): atan2(4,11)
-  if (Math.abs(ep.deg - Math.atan2(4, 11) * 180 / Math.PI) > 0.01) throw new Error('composite pitch wrong: ' + ep.deg);
-  if (Math.abs(ep.stringDeg - Math.atan2(4, 1) * 180 / Math.PI) > 0.01) throw new Error('string angle wrong: ' + ep.stringDeg);
-  if (!(ep.pct > 0)) throw new Error('pitch pct bad');
+  // one straight line: the assembly angle IS the entry angle (no string/rod split)
+  if (Math.abs(ep.deg - 45) > 1e-9) throw new Error('assembly angle wrong: ' + ep.deg);
+  if (Math.abs(ep.pct - 100) > 1e-9) throw new Error('pitch pct wrong: ' + ep.pct);
+  // the rig pivot sits where that line meets the surface: setback = pit ÷ tan(A)
+  if (Math.abs(ep.setback - 4) > 1e-9) throw new Error('setback wrong: ' + ep.setback);
+  // blank angle → the recommendation drives the whole assembly
+  const p2 = { rodLength: 10, entryDepth: 4, entryAngle: null, exitDepth: 8, horizontalLength: 100, maxRodBend: 8 };
+  const ep2 = G.entryPitch(p2);
+  if (Math.abs(ep2.deg - G.effAngles(p2).a0) > 1e-9) throw new Error('blank aim should follow the recommendation');
 });
 
 ok('rod navigation switches between rods', () => {

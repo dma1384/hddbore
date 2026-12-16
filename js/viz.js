@@ -50,7 +50,13 @@
     maxD *= 1.18;
     if (maxD <= 0) maxD = 1;
 
-    var rigM = Math.max(0, G.num(plan.rigSetback, 1));
+    // Rig + string + rod 1 are ONE straight line at the entry angle: the pivot
+    // sits where that line meets the surface (setback = pit ÷ tan A), clamped
+    // so a very shallow aim can't blow the plot scale up.
+    var ea = G.effAngles(plan);
+    var ra = ea.a0 * Math.PI / 180;
+    var sbTrue = ra > 0.002 ? G.num(plan.entryDepth, 0) / Math.tan(ra) : Infinity;
+    var rigM = Math.max(0, Math.min(sbTrue, Math.max(3 * G.rodLength(bore), total * 0.35, G.num(plan.entryDepth, 0) * 2)));
     var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
@@ -182,25 +188,23 @@
     svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
-    // Rig string + rod 1 as ONE straight line at the entry angle: the rig
-    // pivot sits behind the bit at ground level so the string pivot→bit runs
-    // at that angle, and rod 1 continues collinear underground before the
-    // design curve eases away from it.
-    var ea = G.effAngles(plan);
-    var ra = ea.a0 * Math.PI / 180;
+    // Rig + string + rod 1: ONE straight line at the entry angle (the rig's
+    // aim). The pivot sits at the derived setback so string, bit and rod 1
+    // are collinear; when the setback is clamped for scale the label shows
+    // both angles honestly.
     var tanA = Math.tan(ra);
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
-    // rig = horizontal 0 at the left edge; the string pivot→bit runs at its
-    // true atan(pit depth / setback) angle, rod 1 continues collinear
-    // underground at the entry angle
     var pivotX = X(-rigM);
-    var strA = rigM > 0.001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
+    var strA = rigM > 0.0001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
+    var collinear = Math.abs(strA - ea.a0) <= 0.5;
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
     // rig 0 sits ON the ground line: box bottom at depth 0, tick through it
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + (Y(0) - 5).toFixed(1) + '" x2="' + pivotX.toFixed(1) + '" y2="' + (Y(0) + 5).toFixed(1) + '" class="grid"/>');
     svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 10) + '" width="18" height="10" rx="2" class="rig-box"/>');
-    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">rig 0 @ ground \u00B7 string ' + strA.toFixed(0) + '\u00B0</text>');
+    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">' +
+      (collinear ? 'rig + string @ ' + HB.fmt.angle(ea.a0)
+                 : 'rig 0 @ ground \u00B7 string ' + strA.toFixed(0) + '\u00B0 \u00B7 rod 1 @ ' + HB.fmt.angle(ea.a0)) + '</text>');
     var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
     var tx2 = ex + u1 * pxUH;
     var ty2 = Y(ed) + u1 * tanA * pxUV;
