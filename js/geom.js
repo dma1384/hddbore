@@ -25,17 +25,9 @@
   function effAngles(plan) {
     var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
     var L = num(plan.horizontalLength, 0);
-    var cap = num(plan.maxRodBend, 0);
     var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
-    var recG = avg;    // the entry is FREE — the bend cap is a rod-to-rod change
-                       // rate, not a limit on the entry angle (a steep entry just
-                       // takes more rods to straighten)
-    // MAX RIG SHIFT = 2 rods: the rig (point 0) never sits more than 2·rodLength
-    // from the bit — setback = pit ÷ tan angle, so that sets the shallowest
-    // legal entry grade for this pit (same clamp as in startPlan).
-    var rlP = num(plan.rodLength, 0);
-    var minG = (d0 > 0 && rlP > 0) ? (d0 / (2 * rlP)) * 100 : 0;
-    if (recG < minG) recG = minG;
+    var recG = avg;    // the entry angle is a FREE input — the bend cap is a
+                       // rod-to-rod change rate, not a limit on the entry
     var recA = Math.atan(recG / 100) / DEG;
     return {
       a0: (plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0),
@@ -313,20 +305,11 @@
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
     var delta = d1 - d0;                               // depth still to gain/lose
     var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
-    var recG = avgG;   // the entry is FREE — the bend cap governs rod-to-rod
-                       // change, not the entry angle (steep entry = more rods
-                       // to straighten, not "impossible")
-    // MAX RIG SHIFT = 2 rods ("never more"): the rig at point 0 stays within
-    // 2·rodLength of the bit — setback = pit ÷ tan(angle) ≤ 2·rodLength, so the
-    // shallowest legal entry grade for this pit is pit ÷ 2·rodLength.
-    var maxShift = 2 * rl;
-    var minGrade = d0 > 0 ? (d0 / maxShift) * 100 : 0;
-    if (recG < minGrade) recG = minGrade;              // the rec respects the rig shift too
+    var recG = avgG;   // the entry angle is a FREE input — the bend cap governs
+                       // rod-to-rod change, not the entry angle
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
       recAngle: Math.atan(recG / 100) / DEG,
-      recSetback: (recG > 0.05 && d0 > 0) ? d0 * 100 / recG : null,   // park the rig here for the rec angle
-      maxShift: maxShift, minGrade: minGrade, minAngle: Math.atan(minGrade / 100) / DEG,
       feasible: true,
       userSet: false, userAngle: null, userOk: null, userReason: '',
       projected: d1, reason: ''
@@ -355,12 +338,6 @@
       };
     }
     function verdict(g0) {
-      if (g0 < minGrade - 0.05) {                      // rig would sit beyond 2 rods
-        // (0.05% grade tolerance absorbs angle rounding — e.g. the rec angle
-        // rounded to 2dp lands a hair under minGrade; setback overshoot is
-        // negligible, <1% of the 2-rod limit)
-        return { ok: false, reason: 'rigshift', projected: d0 + (rl / 100) * g0 };
-      }
       var bd = band(g0);
       if (d1 > bd.max + 1e-9) return { ok: false, reason: 'shallow', projected: bd.max };
       if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };

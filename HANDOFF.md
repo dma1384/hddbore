@@ -139,17 +139,13 @@ stays DERIVED. What settled it: **the design curve is drawn STARTING AT THE
 RIG** — one continuous polyline from point 0 (rig, ground) straight down at
 the entry angle to the pit floor (that leg = string + rod 1), then the
 S-curve to the exit; the separate rust string line is gone (the curve covers
-it), and `startPlan.recSetback` ("park it ~Y back" in the banner) tells the
-crew where to place the rig for the recommended angle. **MAX RIG SHIFT = 2
-rods** (user's hard rule, "never more"): the rig stays within 2·rodLength of
-the bit → setback = pit ÷ tan(angle) ≤ 2·rodLength → **minimum entry angle =
-atan(pit ÷ 2·rodLength)** — clamped into the `effAngles`/`startPlan` rec
-(`recSetback` never exceeds 2 rods); a user angle below it fails with reason
-`rigshift` (0.05% grade tolerance absorbs angle rounding — the rec itself
-lands a hair under minGrade when rounded to 2dp; banner explains: steepen to
-≥ minAngle or reduce the pit). Supersedes the old level-aim warning. Demo
-bores adjusted to comply (pit 0.8, b2 angle 8°) — a pit ≈ rod-length makes
-the rule + bend cap infeasible (demo used to flag `kink`). **The profile
+it). The MAX RIG SHIFT = 2 rods rule (min entry angle = atan(pit ÷
+2·rodLength), `rigshift` reason, "park it ~Y back") was built on the user's
+"never more" instruction and then RETRACTED the same session: "remove all
+the rig setback options and bring back the entry angle option" — the entry
+angle is a fully free input again (blank = recommendation); no rig-setback
+UI or machinery remains (recSetback/minGrade/rigshift all gone). Demo bores
+keep the rig-shift-era tweaks (pit 0.8, b2 angle 8°) — harmless. **The profile
 datum is THE RIG = point 0** — the margin IS the setback, the station axis starts at
 the rig ("station from rig →"), the bit sits at its setback station, string +
 rod 1 collinear on screen; `G.entryPitch` gains `stringLen`; label `rig 0 @
@@ -158,12 +154,12 @@ ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a
 the rig aim — 25/35/45% grades allowed; the cap does not limit the entry) and
 rods 2..n **change grade by ≤ cap per rod** — a steeper entry simply takes
 more rods to straighten (NO absolute grade cap — max rod bend is a change
-rate, not a hole-angle limit); reasons `shallow`/`steep`/`rigshift` (`kink`
+rate, not a hole-angle limit); reasons `shallow`/`steep` (`kink`/`rigshift`
 retired), plus `userReason` + user-specific `projected` for the fail text);
 `computeRods` `bendPct` = angle **change** vs the previous rod (rod 1 vs the
 rig aim), `bendOk` = change ≤ cap, **rod 1 exempt** (follows the rig); the
 prelim's design check flags rods changing angle by more than the cap per rod. Banner/PDF wording: "Aim the rig at …", "rig +
-string + rod 1 = one assembly". Build stamp 2026.12.15.11, SW v12, standalone
+string + rod 1 = one assembly". Build stamp 2026.12.15.12, SW v13, standalone
 rebuilt.
 
 **Agreed pending work (their "#1 and #2"):**

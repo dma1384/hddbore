@@ -1,5 +1,5 @@
 /* HDD Bore — service worker (offline app shell + CDN cache) */
-var CACHE = 'hddbore-v12';
+var CACHE = 'hddbore-v13';
 var PRECACHE = [
   './',
   'index.html',

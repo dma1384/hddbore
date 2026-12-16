@@ -246,8 +246,7 @@ ok('entry-angle feasibility maths', () => {
   const sp = G.startPlan(b);
   const d0 = G.num(b.plan.entryDepth, 0), d1 = G.num(b.plan.exitDepth, 0);
   const L = G.num(b.plan.horizontalLength, 0);
-  const minG = (d0 / (2 * G.rodLength(b))) * 100;      // max rig shift = 2 rods
-  const wantG = Math.max(((d1 - d0) / L) * 100, minG); // entry is free; rig shift clamps up
+  const wantG = ((d1 - d0) / L) * 100;                 // entry angle is a free input
   if (!sp.feasible) throw new Error('demo bore should be feasible: ' + JSON.stringify(sp));
   if (Math.abs(sp.recGrade - wantG) > 1e-9) throw new Error('rec grade ' + sp.recGrade + ' != ' + wantG);
   if (Math.abs(sp.recAngle - Math.atan(wantG / 100) / G.DEG) > 1e-9) throw new Error('rec angle mismatch');
@@ -502,25 +501,6 @@ ok('design curve starts at the rig (point 0)', () => {
   if (pts[0] !== '46.0,30.0') throw new Error('curve should start at the rig (point 0), got ' + pts[0]);
   if (!svg.querySelector('.rig-box')) throw new Error('no rig box at point 0');
   if (svg.querySelector('.rig-string')) throw new Error('separate string line should be gone — the curve covers it');
-});
-
-ok('max rig shift: the rig never sits more than 2 rods back', () => {
-  const b = { units: 'ft', plan: { rodLength: 10, horizontalLength: 100, entryDepth: 3, exitDepth: 6, entryAngle: 5, exitAngle: -5, maxRodBend: 10 } };
-  const sp = G.startPlan(b);
-  // 5° with a 3 ft pit → setback 34 ft > 20 (2 rods) → too shallow
-  if (sp.userOk !== false) throw new Error('5° should violate the 2-rod rig shift');
-  if (sp.userReason !== 'rigshift') throw new Error('reason should be rigshift, got: ' + sp.userReason);
-  if (!(sp.minAngle > 8 && sp.minAngle < 9)) throw new Error('minAngle should be atan(3/20) ≈ 8.53: ' + sp.minAngle);
-  b.plan.entryAngle = 10;                              // setback 17 ft ≤ 20 ✓
-  if (G.startPlan(b).userOk !== true) throw new Error('10° should satisfy the rig shift');
-  b.plan.entryAngle = null;                            // rec never exceeds 2 rods
-  const sp3 = G.startPlan(b);
-  if (!(sp3.recSetback <= 2 * 10 + 1e-9)) throw new Error('rec setback beyond 2 rods: ' + sp3.recSetback);
-  if (sp3.recGrade < sp3.minGrade - 1e-9) throw new Error('rec grade below rig-shift minimum');
-  // no pit → no rig-shift constraint
-  b.plan.entryDepth = 0;
-  const sp4 = G.startPlan(b);
-  if (sp4.userOk !== null || sp4.minGrade !== 0) throw new Error('no pit → no rig-shift constraint');
 });
 
 ok('rod navigation switches between rods', () => {

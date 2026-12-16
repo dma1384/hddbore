@@ -189,7 +189,7 @@
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
-          '<p class="hint">Diameters are in <b>inches</b>. <b>The rig is point 0</b>: rig, string and rod 1 are one assembly at the entry angle — the design profile starts at the rig and runs straight to the pit floor (that leg is the string + rod 1), then curves to the exit. The rig sits pit depth ÷ tan(angle) back from the bit. Max rod bend governs every rod after rod 1: its grade, and its change of angle from the previous rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). Angles optional; blank = follow the recommendation.</p>' +
+          '<p class="hint">Diameters are in <b>inches</b>. <b>The rig is point 0</b>: rig, string and rod 1 are one assembly at the entry angle — the design profile starts at the rig and runs straight to the pit floor (that leg is the string + rod 1), then curves to the exit. Max rod bend is a change rate: each rod after rod 1 may change angle by up to it from the previous rod (as % of rod length) — a steeper entry just takes more rods to straighten; rods over it get flagged in the Rod Log (0 = off). Angles optional; blank = follow the recommendation.</p>' +
         '</div>' +
 
         '<div class="panel">' +
@@ -473,7 +473,6 @@
         ? (HB.anglePct()
             ? 'Aim the rig at <b>' + HB.fmt.pct(sp.recGrade, 1) + '</b> (' + HB.fmt.num(sp.recAngle, 1) + '\u00B0)'
             : 'Aim the rig at <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') +
-          (sp.recSetback != null ? ' \u2014 park it ~' + HB.fmt.len(sp.recSetback, b.units, 0) + ' back' : '') +
           ' \u2014 rig, string and rod 1 are one assembly at that angle; rods 2\u2013' + sp.rods + ' steer within max rod bend. Projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
@@ -516,18 +515,8 @@
         ' \u2014 edit the utility (cover/depth/side) or delete the auto target to change them.</div>';
     }
     var ep = G.entryPitch(b.plan);
-    var pitD = G.num(b.plan.entryDepth, 0);
-    var tail;
-    if (pitD <= 0.001) {
-      tail = 'no pit \u2014 rig and bit at the same level';
-    } else if (isFinite(ep.setback)) {
-      tail = 'the rig sits ~' + HB.fmt.len(ep.setback, b.units, 0) + ' back from the bit (pit \u00F7 tan angle; max shift 2 rods = ' + HB.fmt.len(sp.maxShift, b.units, 0) + ')';
-    } else {
-      tail = '';   // level/upward aim + pit — the rig-shift verdict above calls it out
-    }
     check += '<div class="hint" style="margin:6px 0 0">Rig, string and rod 1 are <b>one piece of equipment</b> \u2014 all three sit at <b>' +
       HB.fmt.num(ep.deg, 1) + '\u00B0 (' + HB.fmt.pct(ep.pct, 1) + ' grade)</b>' +
-      (tail ? ' \u2014 ' + tail : '') +
       (maxBend2 > 0 ? '; from rod 2 on, each rod may change angle by up to max rod bend (' + HB.fmt.pct(maxBend2, 1) + ')' : '') +
       '.</div>';
     host.innerHTML = check + '' +
@@ -542,11 +531,6 @@
     var tgt = HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 1);
     var capTxt = HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1);
     var reason = sp.userReason || sp.reason;
-    if (reason === 'rigshift') {
-      var need = sp.userAngle > 0.05 ? G.num(b.plan.entryDepth, 0) * 100 / Math.tan(sp.userAngle * G.DEG) : Infinity;
-      if (!isFinite(need)) return 'is level or upward \u2014 the string must angle down to reach the pit floor, and the rig can only shift 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Set a downward entry angle \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0, or plan without a pit.';
-      return 'is too shallow for the rig \u2014 it would need to sit ~' + HB.fmt.len(need, b.units, 0) + ' back, but the max rig shift is 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Steepen the entry to \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0 or reduce the pit depth.';
-    }
     if (reason === 'shallow') return 'is too shallow \u2014 steering within the max rod bend of ' + capTxt + ' only reaches ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit.';
     return 'is too steep \u2014 the hole cannot straighten back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' per rod (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
   }
@@ -1525,8 +1509,7 @@
         kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
         kv('Product', HB.esc(b.plan.product || '\u2014')) +
         kv('811 / One Call ticket', HB.esc(b.ticket || '\u2014')) +
-        kv('Rig + rod 1 (one assembly)', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)' +
-          (isFinite(G.entryPitch(b.plan).setback) ? ' \u00B7 setback ' + HB.fmt.len(G.entryPitch(b.plan).setback, u, 1) : '')) +
+        kv('Rig + rod 1 (one assembly)', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)') +
         (b.plan.targets || []).map(function (tg) {
           var st = G.stationFromHorizontal(b.plan, tg.horiz);
           return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 req ' + HB.fmt.len(tg.depth, u, 2) +
