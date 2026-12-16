@@ -14,9 +14,9 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `fd21d1b` (working tree clean, **61/61** smoke checks
-green). Build stamp **2026.12.16.18**, service worker **v19**, standalone
-rebuilt (451 KB).
+**State:** committed at `1d1973c` (working tree clean, **61/61** smoke checks
+green). Build stamp **2026.12.16.19**, service worker **v20**, standalone
+rebuilt (452 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -86,11 +86,14 @@ their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 - Per section (entry → crossing targets → exit, targets are knots laid
   THROUGH at their horiz/depth): **straight ramp at the section start grade →
   grade TRANSITION changing grade at ≤ maxRodBend % per rod (cap 0 → 10 %/rod
-  default) → straight CRUISE hold → transition → straight ramp into the exit
-  grade**. The hold grade is bisected so each section lands EXACTLY on the
+  default) → straight CRUISE hold → transition to the next knot grade**.
+  NO straight ramps at section ends (round 11e): transitions start exactly
+  at the bit — the rig string already IS the straight entry leg — and run
+  until the exit ("bend can start as soon as the rod exits the entry pit").
+  The hold grade is bisected so each section lands EXACTLY on the
   next knot depth; transitions compress together when a section is too short
   for the full rate (banner warns; shape still fits).
-- Rod 1 = a straight ramp of exactly `min(rodLength, 15% of the section)`
+- ~~Rod 1 = a straight ramp of exactly `min(rodLength, 15% of the section)`
   horizontal (deep bores: a full rod). Knot grades are the secant average of
   neighbouring sections (clamped ±150 %) → C1-continuous.
 - **The design now honours maxRodBend BY CONSTRUCTION** — per-rod grade change
@@ -261,7 +264,25 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-11d
+**Session history (what changed lately, newest first):** round-11e
+**steering starts at the pit wall** (field rule: "rod bend can start as soon
+as the rod exits the entry pit — bend was starting ~2 rods late"): the TAT
+model's end ramps are GONE — `rA` (a full straight rod after the bit — the
+pre-rig-datum relic that double-counted the string's straight leg) and `rB`
+(straight before the exit) are now 0; grade transitions begin exactly at the
+bit and run to the exit, the smoothest curvature the cap allows. The rig
+string leg (rig→bit) is unchanged and stays exactly on the entry line.
+Side effects (accepted): a symmetric ±10° bore bulges shallower (7.7 → 5.9 ft
+— immediate decay from entry grade instead of a straight run first), rods
+start steering at the first station past the wall. Also fixed a REAL bug the
+change exposed in `rodsOverCap` (recEntry's checker): its horizontal mapper
+forgot the string's setback at the bit (discontinuity → bit-straddling rods
+skipped, false over-counts), and it compared ROD-AVERAGE grades (inflates
+when a transition starts mid-rod) — it now probes POINT grades at rod ends,
+where a full-bend arc changes exactly `rate × rodLength`. TAT smoke guard
+rewritten: string-rod on-entry-line + curve below straight-extension at
+bit+6 (regression guard for the re-late ramp).
+round-11d
 **smart entry recommendation + target depth pair** (user: rec "should not
 default to 14.1% — take ALL the bore info and give an angle that makes it to
 the exit"; and targets need feature-depth + required-below options):
