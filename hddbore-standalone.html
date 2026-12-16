@@ -1252,6 +1252,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var typed = (plan.entryAngle == null || plan.entryAngle === '') ? null : num(plan.entryAngle, 0);
     var recRaw = Math.atan(avg / 100) / DEG;
     var recA = (d0 > 0.001 && recRaw < PIT_MIN_DEG) ? PIT_MIN_DEG : recRaw;
+    var recWhy = 'flat';
+    // smart recommendation over the whole bore (skipped mid-search — recEntry)
+    if (!inRec) { var sr = recEntry(plan); recA = sr.angle; recWhy = sr.why; }
     var a0 = typed == null ? recA : typed;
     if (d0 > 0.001 && a0 < PIT_MIN_DEG) a0 = PIT_MIN_DEG;
     return {
@@ -1259,9 +1262,117 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0),
       recAngle: recA,
       recGrade: Math.tan(recA * DEG) * 100,
+      recWhy: recWhy,
       lifted: typed != null && a0 > typed + 1e-9,
       recLift: d0 > 0.001 && recA > recRaw + 1e-9
     };
+  }
+
+  /* ---------- smart entry recommendation ---------- */
+
+  // The average grade alone would "default" every pit bore to the 8° floor
+  // (14.1%) even when crossing targets, the bend budget or a deep exit need
+  // a steeper launch. The recommendation therefore takes the WHOLE bore into
+  // account:
+  //   1) the chord: rig → exit pit (floored at the pit minimum),
+  //   2) the binding secant: the steepest pit-floor → crossing-target line —
+  //      the crossing the bore must cut straight through,
+  //   3) a feasibility search: from those, walk candidate angles upward,
+  //      building the REAL TAT design for each, and take the shallowest one
+  //      where NO rod changes grade by more than maxRodBend (over-compressed
+  //      transitions are the only way the design can bust the bend budget;
+  //      the exit is landed exactly by construction).
+  // If nothing is clean, the least-violating candidate comes back flagged.
+  // Cached per plan signature — effAngles calls this on every blank-angle
+  // build, and every design the search itself builds (inRec keeps that
+  // recursion from exploding).
+  var inRec = false;
+  var recCache = { sig: '', val: null };
+  function recFlat(plan) {
+    var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
+    var L = num(plan.horizontalLength, 0);
+    var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
+    var raw = Math.atan(avg / 100) / DEG;
+    return (d0 > 0.001 && raw < PIT_MIN_DEG) ? PIT_MIN_DEG : raw;
+  }
+  function recSecants(plan) {
+    var d0 = num(plan.entryDepth, 0), L = num(plan.horizontalLength, 0);
+    var best = -Infinity, name = '';
+    (plan.targets || []).forEach(function (t) {
+      var h = num(t.horiz, 0);
+      if (h <= 0 || h >= L) return;
+      var a = Math.atan((num(t.depth, 0) - d0) / h) / DEG;
+      if (a > best) { best = a; name = t.name || 'target'; }
+    });
+    return best > -Infinity ? { deg: best, name: name } : null;
+  }
+  function rodsOverCap(plan, a, cap, rl) {
+    var t = {};
+    for (var key in plan) if (Object.prototype.hasOwnProperty.call(plan, key)) t[key] = plan[key];
+    t.entryAngle = a;
+    if (t.exitAngle == null || t.exitAngle === '') t.exitAngle = -a;
+    var f = makeDepthFn(t);
+    var cum = arcTable(t);
+    var sl = stringLen(t);
+    var L = num(t.horizontalLength, 0) || 1;
+    var end = sl + cum[SAMPLES];
+    var cosA = Math.cos(a * DEG), sinA = Math.sin(a * DEG);
+    var hs = function (s) { return s <= sl ? s * cosA : stationToT(t, cum, s - sl) * L; };
+    var ds = function (s) { return s <= sl ? s * sinA : f(stationToT(t, cum, s - sl)); };
+    var nRods = Math.ceil(end / rl - 1e-9);
+    var prev = null, over = 0;
+    for (var k = 1; k <= nRods; k++) {
+      var s0 = (k - 1) * rl, s1 = Math.min(k * rl, end);
+      var dh = hs(s1) - hs(s0);
+      if (dh <= 1e-9) continue;                       // string-only rod
+      var g = (ds(s1) - ds(s0)) / dh * 100;
+      // tolerance: rods sitting EXACTLY on the change rate are not violations
+      if (prev != null && Math.abs(g - prev) > cap * 1.03 + 0.05) over++;
+      prev = g;
+    }
+    return over;
+  }
+  function recEntry(plan) {
+    var sig = [num(plan.rodLength, 0), num(plan.horizontalLength, 0), num(plan.entryDepth, 0),
+      num(plan.exitDepth, 0), num(plan.maxRodBend, 0),
+      (plan.exitAngle == null || plan.exitAngle === '') ? '' : num(plan.exitAngle, 0),
+      (plan.targets || []).map(function (t) { return num(t.horiz, 0) + ':' + num(t.depth, 0); }).join(',')
+    ].join('|');
+    if (recCache.sig === sig && recCache.val) return recCache.val;
+    var flat = recFlat(plan);
+    var sec = recSecants(plan);
+    var cap = num(plan.maxRodBend, 0);
+    var rl = Math.max(num(plan.rodLength, 0), 0.01);
+    var start = Math.max(flat, sec ? sec.deg : -Infinity);
+    if (!isFinite(start)) start = flat;
+    var res = { angle: start, grade: Math.tan(start * DEG) * 100, feasible: true, over: 0,
+      why: (sec && sec.deg > flat + 0.01) ? 'target' : 'flat', name: sec ? sec.name : '' };
+    if (cap > 0 && num(plan.horizontalLength, 0) > 0) {
+      inRec = true;
+      try {
+        var cands = [];
+        for (var a = flat; a <= 40.01; a += 0.5) cands.push(a);
+        if (sec && sec.deg > flat + 0.01 && sec.deg < 40) cands.push(sec.deg);
+        var results = cands.map(function (ca) { return { a: ca, over: rodsOverCap(plan, ca, cap, rl) }; });
+        var secR = sec ? results.filter(function (r) { return r.a > flat + 0.01 && Math.abs(r.a - sec.deg) < 1e-9; })[0] : null;
+        var cleans = results.filter(function (r) { return r.over === 0; }).sort(function (p, q) { return p.a - q.a; });
+        var chosen;
+        if (secR) chosen = secR;                                     // cut straight through the binding crossing
+        else if (cleans.length) {
+          chosen = cleans.filter(function (r) { return r.a >= start - 1e-9; })[0] || cleans[0];
+        } else {
+          chosen = results.reduce(function (m, r) { return r.over < m.over ? r : m; });
+        }
+        res.angle = chosen.a;
+        res.feasible = chosen.over === 0;
+        res.over = chosen.over;
+        res.why = chosen.over > 0 ? 'tight' : (secR ? 'target'
+          : chosen.a > start + 0.01 ? 'bend' : 'flat');
+        res.grade = Math.tan(res.angle * DEG) * 100;
+      } finally { inRec = false; }
+    }
+    recCache = { sig: sig, val: res };
+    return res;
   }
 
   /* ---------- design profile: tangent + bend-rate arcs + tangent ---------- */
@@ -1618,7 +1729,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var recG = ea.recGrade;
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
-      recAngle: ea.recAngle,
+      recAngle: ea.recAngle, recWhy: ea.recWhy,
       feasible: true,
       recLift: ea.recLift, userLift: false,
       stringRods: kFull, totalRods: kFull + n,
@@ -1654,7 +1765,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };
       return { ok: true, reason: '', projected: d1 };
     }
-    var v0 = verdict(recG);
+    var v0 = verdict(Math.tan(recFlat(plan) * DEG) * 100);
+    // (the band judges the geometric chord aim; a 'tight' smart rec adds its
+    // own flag via recWhy — it must not poison this verdict)
     res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
     var ua = plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
@@ -1888,6 +2001,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   var G = {
     makeDepthFn: makeDepthFn,
     effAngles: effAngles,
+    recEntry: recEntry,
     entryPitch: entryPitch,
     stringLen: stringLen,
     alongHoleLength: alongHoleLength,
@@ -2330,7 +2444,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.16.17';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.18';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -3372,7 +3486,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             '</select></label>' +
           '</div>' +
           '<div class="grid2">' +
-            '<label class="field"><span>Required depth at crossing (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-depth" type="number" step="0.1" placeholder="min bore depth here"></label>' +
+            '<label class="field"><span>Actual depth at location (' + HB.unitLabel(b.units) + ') \u2014 creek bed, road base\u2026</span><input class="input" id="tg-feat" type="number" step="0.1" placeholder="feature / bed depth"></label>' +
+            '<label class="field"><span>Min depth BELOW it (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-below" type="number" step="0.1" placeholder="required offset under"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Design depth here (' + HB.unitLabel(b.units) + ') \u2014 auto from the two above</span><input class="input" id="tg-depth" type="number" step="0.1" placeholder="actual + below"></label>' +
             '<label class="field"><span>Distance from entry (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-horiz" type="number" step="0.5"></label>' +
           '</div>' +
           '<div class="gps-row">' +
@@ -3381,7 +3499,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           '</div>' +
           '<button class="btn primary" id="tg-add">+ Add target</button>' +
           '<div id="tg-list"></div>' +
-          '<p class="hint">The design curve is laid <b>through</b> every target: the bore passes exactly the required depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
+          '<p class="hint">Give the <b>actual depth</b> of the creek/road/feature and the <b>minimum depth required below it</b> \u2014 the design depth is the sum (leave the feature blank and type the required depth directly). The design curve is laid <b>through</b> every target: the bore passes exactly the design depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
         '</div>' +
 
         '<div class="panel span2">' +
@@ -3488,17 +3606,33 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         HB.toast(h != null ? 'Target position set \u2014 distance from entry filled' : 'Position set \u2014 entry GPS missing, enter distance manually', h != null ? 'ok' : 'warn');
       }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
     };
+    // feature depth + depth-below live-compose the design depth
+    function tgCalc() {
+      var fv = parseFloat(HB.$('#tg-feat').value);
+      if (!isFinite(fv)) return;
+      var bv = parseFloat(HB.$('#tg-below').value);
+      HB.$('#tg-depth').value = +(fv + (isFinite(bv) ? bv : 0)).toFixed(2);
+    }
+    HB.$('#tg-feat').addEventListener('input', tgCalc);
+    HB.$('#tg-below').addEventListener('input', tgCalc);
     HB.$('#tg-add').onclick = function () {
       var name = HB.$('#tg-name').value.trim();
+      var feat = parseFloat(HB.$('#tg-feat').value);
+      var below = parseFloat(HB.$('#tg-below').value);
       var depth = parseFloat(HB.$('#tg-depth').value);
       var horiz = parseFloat(HB.$('#tg-horiz').value);
       if (!name) { HB.toast('Name the target first', 'warn'); return; }
-      if (!isFinite(depth) || !isFinite(horiz)) { HB.toast('Required depth and distance required (or pin a GPS)', 'warn'); return; }
+      // feature depth given → the design depth is ALWAYS actual + below
+      if (isFinite(feat)) depth = feat + (isFinite(below) ? below : 0);
+      if (!isFinite(depth) || !isFinite(horiz)) { HB.toast('Feature depth (or required depth) and distance required (or pin a GPS)', 'warn'); return; }
       if (!b.plan.targets) b.plan.targets = [];
-      b.plan.targets.push({ id: HB.uid(), name: name, type: HB.$('#tg-type').value, depth: depth, horiz: horiz, gps: tgGps, note: '' });
+      b.plan.targets.push({ id: HB.uid(), name: name, type: HB.$('#tg-type').value, depth: depth,
+        featDepth: isFinite(feat) ? feat : null, below: isFinite(feat) ? (isFinite(below) ? below : 0) : null,
+        horiz: horiz, gps: tgGps, note: '' });
       b.plan.targets.sort(function (x, y) { return x.horiz - y.horiz; });
       HB.store.updateBore(b);
       HB.$('#tg-name').value = ''; HB.$('#tg-depth').value = ''; HB.$('#tg-horiz').value = '';
+      HB.$('#tg-feat').value = ''; HB.$('#tg-below').value = '';
       tgGps = null; HB.$('#tg-gpsval').textContent = 'not set \u2014 enter distance';
       HB.toast('Target added \u2014 design curve re-laid through it');
       refreshPlanDerived(b);
@@ -3535,7 +3669,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       return '<div class="ut-item"><div class="ut-main">' +
         '<div class="ut-name">' + HB.esc(x.name) + ' <span class="ut-type">' + HB.esc(x.type) + '</span>' +
         (x.auto ? ' <span class="ut-type" title="Auto-reroute holding the cover gap — delete to override">auto-avoid</span>' : '') + '</div>' +
-        '<div class="ut-sub">' + HB.fmt.len(x.horiz, b.units, 1) + ' from entry \u00B7 required ' + HB.fmt.len(x.depth, b.units, 2) +
+        '<div class="ut-sub">' + HB.fmt.len(x.horiz, b.units, 1) + ' from entry \u00B7 ' +
+        (x.featDepth != null
+          ? 'bed ' + HB.fmt.len(x.featDepth, b.units, 2) + ' + ' + HB.fmt.len(G.num(x.below, 0), b.units, 2) + ' below \u2192 design \u2265 ' + HB.fmt.len(x.depth, b.units, 2)
+          : 'required ' + HB.fmt.len(x.depth, b.units, 2)) +
         ' \u00B7 design ' + HB.fmt.len(planned, b.units, 2) + ' at rod ' + rod +
         (over ? ' \u00B7 <b style="color:#eb5757">\u26A0 pitch over max bend</b>' : '') +
         (x.gps ? ' \u00B7 \uD83D\uDCCD' : '') + '</div></div>' +
@@ -3661,7 +3798,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       '<td>bit @ ' + HB.fmt.len(G.num(b.plan.entryDepth, 0), b.units, 2) + ' \u00B7 sta ' + HB.fmt.len(G.stringLen(b.plan), b.units, 1) + '</td><td>\u2014</td>' +
       '<td>station 0 = rig \u2014 the rig string counts as the first rods</td></tr>';
     var sp = G.startPlan(b);
-    var ok = sp.feasible && sp.userOk !== false;
+    // 'tight' = the recommendation itself found no aim keeping every rod
+    // within the bend cap — that must show as a warning, not a green OK.
+    var ok = sp.feasible && sp.userOk !== false && sp.recWhy !== 'tight';
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
       (sp.feasible
         ? (HB.anglePct()
@@ -3677,9 +3816,15 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             : '') +
           (sp.userLift
             ? ' <b>With a pit the string runs at least 8\u00B0</b> \u2014 your flatter aim is lifted; the drawing places the rig back at the 8\u00B0 setback so rig, string and rod 1 stay one straight line.'
-            : (sp.recLift
-              ? ' <b>8\u00B0 pit-string minimum</b> included in the aim \u2014 a flatter line can\u2019t reach the pit floor.'
-              : ''))
+            : (sp.recWhy === 'target'
+              ? ' <b>The recommended aim cuts straight through your deepest crossing requirement</b> \u2014 computed from the run, pit, depths, targets and bend cap.'
+              : sp.recWhy === 'bend'
+                ? ' <b>The aim was raised until every rod\u2019s angle change fits the bend cap</b> \u2014 a flatter start could not make the exit cleanly at this bend rate.'
+                : sp.recWhy === 'tight'
+                  ? ' <b>No start angle keeps every rod within the bend cap</b> \u2014 this is the cleanest one; ease the required depths, add rod length or raise max rod bend.'
+                  : (sp.recLift
+                    ? ' <b>8\u00B0 pit-string minimum</b> included in the aim \u2014 a flatter line can\u2019t reach the pit floor; the bore profile otherwise runs flat.'
+                    : ' The aim rides the straight line from the rig to your exit pit.')))
         : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim fails too.' : '')) +
       '</div>';
@@ -4717,7 +4862,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         kv('Rig + rod 1 (one assembly)', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)') +
         (b.plan.targets || []).map(function (tg) {
           var st = G.stationFromHorizontal(b.plan, tg.horiz);
-          return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 req ' + HB.fmt.len(tg.depth, u, 2) +
+          return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 ' +
+            (tg.featDepth != null
+              ? 'bed ' + HB.fmt.len(tg.featDepth, u, 2) + ' + ' + HB.fmt.len(G.num(tg.below, 0), u, 2) + ' below \u2192 design \u2265 ' + HB.fmt.len(tg.depth, u, 2)
+              : 'req ' + HB.fmt.len(tg.depth, u, 2)) +
             ' \u00B7 design ' + HB.fmt.len(G.plannedDepthAtStation(b.plan, st), u, 2));
         }).join('') +
       '</div>' +
@@ -5002,7 +5150,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       var tst = tf * total;
       var txx = X(tst).toFixed(1), tyy = Y(G.num(tg.depth, 0)).toFixed(1);
       svg.push('<line x1="' + txx + '" y1="' + Y(0).toFixed(1) + '" x2="' + txx + '" y2="' + tyy + '" class="tg-line">' +
-        '<title>' + HB.esc(tg.name || 'target') + ' \u00B7 required depth ' + HB.fmt.len(G.num(tg.depth, 0), u, 2) + '</title></line>');
+        '<title>' + HB.esc(tg.name || 'target') + ' \u00B7 ' +
+        (tg.featDepth != null
+          ? 'bed ' + HB.fmt.len(G.num(tg.featDepth, 0), u, 2) + ' + ' + HB.fmt.len(G.num(tg.below, 0), u, 2) + ' below \u2192 design \u2265 ' + HB.fmt.len(G.num(tg.depth, 0), u, 2)
+          : 'required depth ' + HB.fmt.len(G.num(tg.depth, 0), u, 2)) + '</title></line>');
       svg.push('<rect x="' + (X(tst) - 4).toFixed(1) + '" y="' + (Y(G.num(tg.depth, 0)) - 4).toFixed(1) + '" width="8" height="8" class="tg-mark"/>');
       svg.push('<text x="' + (X(tst) + 7).toFixed(1) + '" y="' + (Y(G.num(tg.depth, 0)) - 7).toFixed(1) + '" class="mk-lbl">' + HB.esc(tg.name || 'target') + '</text>');
     });

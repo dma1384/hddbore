@@ -235,7 +235,11 @@
             '</select></label>' +
           '</div>' +
           '<div class="grid2">' +
-            '<label class="field"><span>Required depth at crossing (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-depth" type="number" step="0.1" placeholder="min bore depth here"></label>' +
+            '<label class="field"><span>Actual depth at location (' + HB.unitLabel(b.units) + ') \u2014 creek bed, road base\u2026</span><input class="input" id="tg-feat" type="number" step="0.1" placeholder="feature / bed depth"></label>' +
+            '<label class="field"><span>Min depth BELOW it (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-below" type="number" step="0.1" placeholder="required offset under"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Design depth here (' + HB.unitLabel(b.units) + ') \u2014 auto from the two above</span><input class="input" id="tg-depth" type="number" step="0.1" placeholder="actual + below"></label>' +
             '<label class="field"><span>Distance from entry (' + HB.unitLabel(b.units) + ')</span><input class="input" id="tg-horiz" type="number" step="0.5"></label>' +
           '</div>' +
           '<div class="gps-row">' +
@@ -244,7 +248,7 @@
           '</div>' +
           '<button class="btn primary" id="tg-add">+ Add target</button>' +
           '<div id="tg-list"></div>' +
-          '<p class="hint">The design curve is laid <b>through</b> every target: the bore passes exactly the required depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
+          '<p class="hint">Give the <b>actual depth</b> of the creek/road/feature and the <b>minimum depth required below it</b> \u2014 the design depth is the sum (leave the feature blank and type the required depth directly). The design curve is laid <b>through</b> every target: the bore passes exactly the design depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
         '</div>' +
 
         '<div class="panel span2">' +
@@ -351,17 +355,33 @@
         HB.toast(h != null ? 'Target position set \u2014 distance from entry filled' : 'Position set \u2014 entry GPS missing, enter distance manually', h != null ? 'ok' : 'warn');
       }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
     };
+    // feature depth + depth-below live-compose the design depth
+    function tgCalc() {
+      var fv = parseFloat(HB.$('#tg-feat').value);
+      if (!isFinite(fv)) return;
+      var bv = parseFloat(HB.$('#tg-below').value);
+      HB.$('#tg-depth').value = +(fv + (isFinite(bv) ? bv : 0)).toFixed(2);
+    }
+    HB.$('#tg-feat').addEventListener('input', tgCalc);
+    HB.$('#tg-below').addEventListener('input', tgCalc);
     HB.$('#tg-add').onclick = function () {
       var name = HB.$('#tg-name').value.trim();
+      var feat = parseFloat(HB.$('#tg-feat').value);
+      var below = parseFloat(HB.$('#tg-below').value);
       var depth = parseFloat(HB.$('#tg-depth').value);
       var horiz = parseFloat(HB.$('#tg-horiz').value);
       if (!name) { HB.toast('Name the target first', 'warn'); return; }
-      if (!isFinite(depth) || !isFinite(horiz)) { HB.toast('Required depth and distance required (or pin a GPS)', 'warn'); return; }
+      // feature depth given → the design depth is ALWAYS actual + below
+      if (isFinite(feat)) depth = feat + (isFinite(below) ? below : 0);
+      if (!isFinite(depth) || !isFinite(horiz)) { HB.toast('Feature depth (or required depth) and distance required (or pin a GPS)', 'warn'); return; }
       if (!b.plan.targets) b.plan.targets = [];
-      b.plan.targets.push({ id: HB.uid(), name: name, type: HB.$('#tg-type').value, depth: depth, horiz: horiz, gps: tgGps, note: '' });
+      b.plan.targets.push({ id: HB.uid(), name: name, type: HB.$('#tg-type').value, depth: depth,
+        featDepth: isFinite(feat) ? feat : null, below: isFinite(feat) ? (isFinite(below) ? below : 0) : null,
+        horiz: horiz, gps: tgGps, note: '' });
       b.plan.targets.sort(function (x, y) { return x.horiz - y.horiz; });
       HB.store.updateBore(b);
       HB.$('#tg-name').value = ''; HB.$('#tg-depth').value = ''; HB.$('#tg-horiz').value = '';
+      HB.$('#tg-feat').value = ''; HB.$('#tg-below').value = '';
       tgGps = null; HB.$('#tg-gpsval').textContent = 'not set \u2014 enter distance';
       HB.toast('Target added \u2014 design curve re-laid through it');
       refreshPlanDerived(b);
@@ -398,7 +418,10 @@
       return '<div class="ut-item"><div class="ut-main">' +
         '<div class="ut-name">' + HB.esc(x.name) + ' <span class="ut-type">' + HB.esc(x.type) + '</span>' +
         (x.auto ? ' <span class="ut-type" title="Auto-reroute holding the cover gap — delete to override">auto-avoid</span>' : '') + '</div>' +
-        '<div class="ut-sub">' + HB.fmt.len(x.horiz, b.units, 1) + ' from entry \u00B7 required ' + HB.fmt.len(x.depth, b.units, 2) +
+        '<div class="ut-sub">' + HB.fmt.len(x.horiz, b.units, 1) + ' from entry \u00B7 ' +
+        (x.featDepth != null
+          ? 'bed ' + HB.fmt.len(x.featDepth, b.units, 2) + ' + ' + HB.fmt.len(G.num(x.below, 0), b.units, 2) + ' below \u2192 design \u2265 ' + HB.fmt.len(x.depth, b.units, 2)
+          : 'required ' + HB.fmt.len(x.depth, b.units, 2)) +
         ' \u00B7 design ' + HB.fmt.len(planned, b.units, 2) + ' at rod ' + rod +
         (over ? ' \u00B7 <b style="color:#eb5757">\u26A0 pitch over max bend</b>' : '') +
         (x.gps ? ' \u00B7 \uD83D\uDCCD' : '') + '</div></div>' +
@@ -524,7 +547,9 @@
       '<td>bit @ ' + HB.fmt.len(G.num(b.plan.entryDepth, 0), b.units, 2) + ' \u00B7 sta ' + HB.fmt.len(G.stringLen(b.plan), b.units, 1) + '</td><td>\u2014</td>' +
       '<td>station 0 = rig \u2014 the rig string counts as the first rods</td></tr>';
     var sp = G.startPlan(b);
-    var ok = sp.feasible && sp.userOk !== false;
+    // 'tight' = the recommendation itself found no aim keeping every rod
+    // within the bend cap — that must show as a warning, not a green OK.
+    var ok = sp.feasible && sp.userOk !== false && sp.recWhy !== 'tight';
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
       (sp.feasible
         ? (HB.anglePct()
@@ -540,9 +565,15 @@
             : '') +
           (sp.userLift
             ? ' <b>With a pit the string runs at least 8\u00B0</b> \u2014 your flatter aim is lifted; the drawing places the rig back at the 8\u00B0 setback so rig, string and rod 1 stay one straight line.'
-            : (sp.recLift
-              ? ' <b>8\u00B0 pit-string minimum</b> included in the aim \u2014 a flatter line can\u2019t reach the pit floor.'
-              : ''))
+            : (sp.recWhy === 'target'
+              ? ' <b>The recommended aim cuts straight through your deepest crossing requirement</b> \u2014 computed from the run, pit, depths, targets and bend cap.'
+              : sp.recWhy === 'bend'
+                ? ' <b>The aim was raised until every rod\u2019s angle change fits the bend cap</b> \u2014 a flatter start could not make the exit cleanly at this bend rate.'
+                : sp.recWhy === 'tight'
+                  ? ' <b>No start angle keeps every rod within the bend cap</b> \u2014 this is the cleanest one; ease the required depths, add rod length or raise max rod bend.'
+                  : (sp.recLift
+                    ? ' <b>8\u00B0 pit-string minimum</b> included in the aim \u2014 a flatter line can\u2019t reach the pit floor; the bore profile otherwise runs flat.'
+                    : ' The aim rides the straight line from the rig to your exit pit.')))
         : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim fails too.' : '')) +
       '</div>';
@@ -1580,7 +1611,10 @@
         kv('Rig + rod 1 (one assembly)', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)') +
         (b.plan.targets || []).map(function (tg) {
           var st = G.stationFromHorizontal(b.plan, tg.horiz);
-          return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 req ' + HB.fmt.len(tg.depth, u, 2) +
+          return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 ' +
+            (tg.featDepth != null
+              ? 'bed ' + HB.fmt.len(tg.featDepth, u, 2) + ' + ' + HB.fmt.len(G.num(tg.below, 0), u, 2) + ' below \u2192 design \u2265 ' + HB.fmt.len(tg.depth, u, 2)
+              : 'req ' + HB.fmt.len(tg.depth, u, 2)) +
             ' \u00B7 design ' + HB.fmt.len(G.plannedDepthAtStation(b.plan, st), u, 2));
         }).join('') +
       '</div>' +

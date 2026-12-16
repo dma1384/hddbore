@@ -428,6 +428,45 @@ ok('crossing targets shape the design curve', () => {
   b.plan.targets = [];
 });
 
+ok('recommended entry angle uses the whole bore (targets + bend budget)', () => {
+  const base = { rodLength: 10, horizontalLength: 240, entryDepth: 3, exitDepth: 4, entryAngle: null, exitAngle: null, maxRodBend: 8 };
+  const flat = G.recEntry(base);
+  if (Math.abs(flat.angle - 8) > 1e-9 || flat.why !== 'flat') throw new Error('flat bore rec should be the 8° floor, got ' + JSON.stringify(flat));
+  // a deep early crossing must LIFT the aim to the clean secant through it
+  const creek = Object.assign({}, base, { targets: [{ id: 'x', name: 'Creek', horiz: 60, depth: 14 }] });
+  const r = G.recEntry(creek);
+  if (r.why !== 'target' || !r.feasible || !(r.angle > 8.5)) throw new Error('binding crossing should raise a clean aim, got ' + JSON.stringify(r));
+  // a blank entry angle follows the smart recommendation through effAngles
+  const ea = G.effAngles(creek);
+  if (Math.abs(ea.a0 - r.angle) > 1e-9 || ea.recWhy !== 'target') throw new Error('blank entry must follow the smart rec');
+  // an honest impossible bore is FLAGGED, not hidden behind the 8° default
+  const tight = Object.assign({}, base, { horizontalLength: 40, exitDepth: 20, maxRodBend: 1, targets: [{ id: 'x', name: 'River', horiz: 35, depth: 22 }] });
+  const rt = G.recEntry(tight);
+  if (rt.feasible) throw new Error('impossible bore must flag tight');
+  // startPlan carries the same verdict
+  const sp = G.startPlan({ units: 'ft', plan: creek });
+  if (Math.abs(sp.recAngle - r.angle) > 1e-9 || sp.recWhy !== 'target') throw new Error('startPlan must carry the smart rec');
+});
+
+ok('crossing target composes design depth = actual + required-below', () => {
+  const b = HB.store.getBore(bore.id);
+  HB.renderBore(b, { tab: 'plan' });
+  const doc = w.document;
+  doc.querySelector('#tg-name').value = 'Test Creek';
+  doc.querySelector('#tg-horiz').value = '60';
+  doc.querySelector('#tg-feat').value = '4';
+  doc.querySelector('#tg-below').value = '1.5';
+  doc.querySelector('#tg-feat').dispatchEvent(new w.Event('input', { bubbles: true }));
+  const auto = parseFloat(doc.querySelector('#tg-depth').value);
+  if (Math.abs(auto - 5.5) > 0.01) throw new Error('design depth not auto-composed, got ' + auto);
+  doc.querySelector('#tg-add').click();
+  const t = HB.store.getBore(bore.id).plan.targets.filter((x) => x.name === 'Test Creek')[0];
+  if (!t || Math.abs(t.depth - 5.5) > 1e-9 || t.featDepth !== 4 || t.below !== 1.5) throw new Error('target fields not saved: ' + JSON.stringify(t));
+  const bb = HB.store.getBore(bore.id);
+  bb.plan.targets = (bb.plan.targets || []).filter((x) => x.name !== 'Test Creek');
+  HB.store.updateBore(bb);
+});
+
 ok('blank angle/reamer follow recommendations', () => {
   const b = HB.newBore({ name: 'rec-test' });
   if (b.plan.entryAngle !== null || b.plan.exitAngle !== null || b.plan.reamerDiameter !== null) throw new Error('new bore should leave angle/reamer to the recommendation');

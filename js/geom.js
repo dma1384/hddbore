@@ -41,6 +41,9 @@
     var typed = (plan.entryAngle == null || plan.entryAngle === '') ? null : num(plan.entryAngle, 0);
     var recRaw = Math.atan(avg / 100) / DEG;
     var recA = (d0 > 0.001 && recRaw < PIT_MIN_DEG) ? PIT_MIN_DEG : recRaw;
+    var recWhy = 'flat';
+    // smart recommendation over the whole bore (skipped mid-search — recEntry)
+    if (!inRec) { var sr = recEntry(plan); recA = sr.angle; recWhy = sr.why; }
     var a0 = typed == null ? recA : typed;
     if (d0 > 0.001 && a0 < PIT_MIN_DEG) a0 = PIT_MIN_DEG;
     return {
@@ -48,9 +51,117 @@
       a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0),
       recAngle: recA,
       recGrade: Math.tan(recA * DEG) * 100,
+      recWhy: recWhy,
       lifted: typed != null && a0 > typed + 1e-9,
       recLift: d0 > 0.001 && recA > recRaw + 1e-9
     };
+  }
+
+  /* ---------- smart entry recommendation ---------- */
+
+  // The average grade alone would "default" every pit bore to the 8° floor
+  // (14.1%) even when crossing targets, the bend budget or a deep exit need
+  // a steeper launch. The recommendation therefore takes the WHOLE bore into
+  // account:
+  //   1) the chord: rig → exit pit (floored at the pit minimum),
+  //   2) the binding secant: the steepest pit-floor → crossing-target line —
+  //      the crossing the bore must cut straight through,
+  //   3) a feasibility search: from those, walk candidate angles upward,
+  //      building the REAL TAT design for each, and take the shallowest one
+  //      where NO rod changes grade by more than maxRodBend (over-compressed
+  //      transitions are the only way the design can bust the bend budget;
+  //      the exit is landed exactly by construction).
+  // If nothing is clean, the least-violating candidate comes back flagged.
+  // Cached per plan signature — effAngles calls this on every blank-angle
+  // build, and every design the search itself builds (inRec keeps that
+  // recursion from exploding).
+  var inRec = false;
+  var recCache = { sig: '', val: null };
+  function recFlat(plan) {
+    var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
+    var L = num(plan.horizontalLength, 0);
+    var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
+    var raw = Math.atan(avg / 100) / DEG;
+    return (d0 > 0.001 && raw < PIT_MIN_DEG) ? PIT_MIN_DEG : raw;
+  }
+  function recSecants(plan) {
+    var d0 = num(plan.entryDepth, 0), L = num(plan.horizontalLength, 0);
+    var best = -Infinity, name = '';
+    (plan.targets || []).forEach(function (t) {
+      var h = num(t.horiz, 0);
+      if (h <= 0 || h >= L) return;
+      var a = Math.atan((num(t.depth, 0) - d0) / h) / DEG;
+      if (a > best) { best = a; name = t.name || 'target'; }
+    });
+    return best > -Infinity ? { deg: best, name: name } : null;
+  }
+  function rodsOverCap(plan, a, cap, rl) {
+    var t = {};
+    for (var key in plan) if (Object.prototype.hasOwnProperty.call(plan, key)) t[key] = plan[key];
+    t.entryAngle = a;
+    if (t.exitAngle == null || t.exitAngle === '') t.exitAngle = -a;
+    var f = makeDepthFn(t);
+    var cum = arcTable(t);
+    var sl = stringLen(t);
+    var L = num(t.horizontalLength, 0) || 1;
+    var end = sl + cum[SAMPLES];
+    var cosA = Math.cos(a * DEG), sinA = Math.sin(a * DEG);
+    var hs = function (s) { return s <= sl ? s * cosA : stationToT(t, cum, s - sl) * L; };
+    var ds = function (s) { return s <= sl ? s * sinA : f(stationToT(t, cum, s - sl)); };
+    var nRods = Math.ceil(end / rl - 1e-9);
+    var prev = null, over = 0;
+    for (var k = 1; k <= nRods; k++) {
+      var s0 = (k - 1) * rl, s1 = Math.min(k * rl, end);
+      var dh = hs(s1) - hs(s0);
+      if (dh <= 1e-9) continue;                       // string-only rod
+      var g = (ds(s1) - ds(s0)) / dh * 100;
+      // tolerance: rods sitting EXACTLY on the change rate are not violations
+      if (prev != null && Math.abs(g - prev) > cap * 1.03 + 0.05) over++;
+      prev = g;
+    }
+    return over;
+  }
+  function recEntry(plan) {
+    var sig = [num(plan.rodLength, 0), num(plan.horizontalLength, 0), num(plan.entryDepth, 0),
+      num(plan.exitDepth, 0), num(plan.maxRodBend, 0),
+      (plan.exitAngle == null || plan.exitAngle === '') ? '' : num(plan.exitAngle, 0),
+      (plan.targets || []).map(function (t) { return num(t.horiz, 0) + ':' + num(t.depth, 0); }).join(',')
+    ].join('|');
+    if (recCache.sig === sig && recCache.val) return recCache.val;
+    var flat = recFlat(plan);
+    var sec = recSecants(plan);
+    var cap = num(plan.maxRodBend, 0);
+    var rl = Math.max(num(plan.rodLength, 0), 0.01);
+    var start = Math.max(flat, sec ? sec.deg : -Infinity);
+    if (!isFinite(start)) start = flat;
+    var res = { angle: start, grade: Math.tan(start * DEG) * 100, feasible: true, over: 0,
+      why: (sec && sec.deg > flat + 0.01) ? 'target' : 'flat', name: sec ? sec.name : '' };
+    if (cap > 0 && num(plan.horizontalLength, 0) > 0) {
+      inRec = true;
+      try {
+        var cands = [];
+        for (var a = flat; a <= 40.01; a += 0.5) cands.push(a);
+        if (sec && sec.deg > flat + 0.01 && sec.deg < 40) cands.push(sec.deg);
+        var results = cands.map(function (ca) { return { a: ca, over: rodsOverCap(plan, ca, cap, rl) }; });
+        var secR = sec ? results.filter(function (r) { return r.a > flat + 0.01 && Math.abs(r.a - sec.deg) < 1e-9; })[0] : null;
+        var cleans = results.filter(function (r) { return r.over === 0; }).sort(function (p, q) { return p.a - q.a; });
+        var chosen;
+        if (secR) chosen = secR;                                     // cut straight through the binding crossing
+        else if (cleans.length) {
+          chosen = cleans.filter(function (r) { return r.a >= start - 1e-9; })[0] || cleans[0];
+        } else {
+          chosen = results.reduce(function (m, r) { return r.over < m.over ? r : m; });
+        }
+        res.angle = chosen.a;
+        res.feasible = chosen.over === 0;
+        res.over = chosen.over;
+        res.why = chosen.over > 0 ? 'tight' : (secR ? 'target'
+          : chosen.a > start + 0.01 ? 'bend' : 'flat');
+        res.grade = Math.tan(res.angle * DEG) * 100;
+      } finally { inRec = false; }
+    }
+    recCache = { sig: sig, val: res };
+    return res;
   }
 
   /* ---------- design profile: tangent + bend-rate arcs + tangent ---------- */
@@ -407,7 +518,7 @@
     var recG = ea.recGrade;
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
-      recAngle: ea.recAngle,
+      recAngle: ea.recAngle, recWhy: ea.recWhy,
       feasible: true,
       recLift: ea.recLift, userLift: false,
       stringRods: kFull, totalRods: kFull + n,
@@ -443,7 +554,9 @@
       if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };
       return { ok: true, reason: '', projected: d1 };
     }
-    var v0 = verdict(recG);
+    var v0 = verdict(Math.tan(recFlat(plan) * DEG) * 100);
+    // (the band judges the geometric chord aim; a 'tight' smart rec adds its
+    // own flag via recWhy — it must not poison this verdict)
     res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
     var ua = plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
@@ -677,6 +790,7 @@
   var G = {
     makeDepthFn: makeDepthFn,
     effAngles: effAngles,
+    recEntry: recEntry,
     entryPitch: entryPitch,
     stringLen: stringLen,
     alongHoleLength: alongHoleLength,

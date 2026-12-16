@@ -180,7 +180,10 @@
       var tst = tf * total;
       var txx = X(tst).toFixed(1), tyy = Y(G.num(tg.depth, 0)).toFixed(1);
       svg.push('<line x1="' + txx + '" y1="' + Y(0).toFixed(1) + '" x2="' + txx + '" y2="' + tyy + '" class="tg-line">' +
-        '<title>' + HB.esc(tg.name || 'target') + ' \u00B7 required depth ' + HB.fmt.len(G.num(tg.depth, 0), u, 2) + '</title></line>');
+        '<title>' + HB.esc(tg.name || 'target') + ' \u00B7 ' +
+        (tg.featDepth != null
+          ? 'bed ' + HB.fmt.len(G.num(tg.featDepth, 0), u, 2) + ' + ' + HB.fmt.len(G.num(tg.below, 0), u, 2) + ' below \u2192 design \u2265 ' + HB.fmt.len(G.num(tg.depth, 0), u, 2)
+          : 'required depth ' + HB.fmt.len(G.num(tg.depth, 0), u, 2)) + '</title></line>');
       svg.push('<rect x="' + (X(tst) - 4).toFixed(1) + '" y="' + (Y(G.num(tg.depth, 0)) - 4).toFixed(1) + '" width="8" height="8" class="tg-mark"/>');
       svg.push('<text x="' + (X(tst) + 7).toFixed(1) + '" y="' + (Y(G.num(tg.depth, 0)) - 7).toFixed(1) + '" class="mk-lbl">' + HB.esc(tg.name || 'target') + '</text>');
     });
