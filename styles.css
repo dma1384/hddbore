@@ -444,6 +444,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .tg-mark { fill: #9b51e0; stroke: #fff; stroke-width: 1; }
 .rig-box { fill: #a6432f; }
 .rig-string { stroke: #a6432f; stroke-width: 2; }
+.rod1-tangent { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 3; opacity: .85; }
 .stepper { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .stepper .step { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(128, 128, 128, .15); opacity: .7; }
 .stepper .step.on { background: var(--accent); color: #fff; opacity: 1; }

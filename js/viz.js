@@ -185,6 +185,17 @@
     svg.push('<line x1="' + (ex - 26) + '" y1="' + (ey - 10) + '" x2="' + ex + '" y2="' + Y(ed) + '" class="rig-string"/>');
     svg.push('<rect x="' + (ex - 34) + '" y="' + (ey - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
     svg.push('<text x="' + (ex - 34) + '" y="' + (ey - 21) + '" class="mk-lbl">rig @ ground</text>');
+    // rod 1 goes in at an angle: straight tangent segment from the bit at the
+    // true entry angle (the design curve leaves along it before easing), so
+    // the starting point reads as rig-on-top + first-rod-at-angle
+    var ra = G.effAngles(plan).a0 * Math.PI / 180;
+    var pxUH = X(1) - X(0);
+    var pxUV = Y(1) - Y(0);
+    var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
+    var tx2 = ex + u1 * pxUH;
+    var ty2 = Y(ed) + u1 * Math.tan(ra) * pxUV;
+    svg.push('<line x1="' + ex.toFixed(1) + '" y1="' + Y(ed).toFixed(1) + '" x2="' + tx2.toFixed(1) + '" y2="' + ty2.toFixed(1) + '" class="rod1-tangent"/>');
+    svg.push('<text x="' + (tx2 + 5).toFixed(1) + '" y="' + (ty2 + 3).toFixed(1) + '" class="mk-lbl">rod 1 @ ' + HB.fmt.angle(G.effAngles(plan).a0) + '</text>');
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
     svg.push('<path d="M' + (xx - 6) + ',' + (xy + 9) + ' L' + (xx + 6) + ',' + (xy + 9) + ' L' + xx + ',' + (xy + 1) + ' Z" class="mk-exit"/>');
