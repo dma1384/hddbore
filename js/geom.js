@@ -543,18 +543,21 @@
     return changed;
   }
 
-  // The rig, the string and rod 1 are ONE rigid assembly: a single straight
-  // line at the entry angle from the rig pivot (on the surface, behind the
-  // pit) through the bit (pit floor) to the end of rod 1. There is no
-  // separate "string angle" — the pivot sits where that line meets the
-  // surface, so setback = pit depth ÷ tan(entry angle).
+  // POINT 0 = THE RIG. The rig, string and rod 1 are ONE rigid assembly: a
+  // single straight line at the entry angle that STARTS at the rig pivot on
+  // the surface (point 0, depth 0), runs through the bit (pit floor) and on
+  // to the end of rod 1. The bit is derived — it sits where that line meets
+  // the pit floor, so the horizontal setback (rig → bit) = pit depth ÷
+  // tan(entry angle) and the string length along the line = setback ÷ cos.
+  // There is no separate "string angle".
   function entryPitch(plan) {
     var a = effAngles(plan).a0 * DEG;
     var setback = a > 0.001 ? num(plan.entryDepth, 0) / Math.tan(a) : Infinity;
     return {
       deg: a / DEG,
       pct: Math.tan(a) * 100,
-      setback: setback,
+      setback: setback,                                        // horizontal rig(0) → bit
+      stringLen: isFinite(setback) ? setback / Math.cos(a) : Infinity,  // along the string
       stringDeg: a / DEG           // same line — kept for labels/callers
     };
   }

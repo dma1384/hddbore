@@ -50,21 +50,18 @@
     maxD *= 1.18;
     if (maxD <= 0) maxD = 1;
 
-    // Rig + string + rod 1 are ONE straight line at the entry angle (the rig's
-    // aim; true setback = pit ÷ tan A). The plot stays BORE-CENTRIC: the pivot
-    // gets only a small visual margin — laying out the true setback would
-    // rescale the whole plot (squashing the curve) for shallow aims. The true
-    // setback is reported in the prelim banner + PDF. When the aim is steep
-    // enough that the true setback fits the margin, string + rod 1 are
-    // genuinely collinear on screen; otherwise the string is a schematic.
+    // POINT 0 = THE RIG. The rig, string and rod 1 are one straight line: the
+    // margin IS the true setback (pit ÷ tan aim), so the station axis starts
+    // at the rig, the bit sits at its true station, and string + rod 1 are
+    // genuinely collinear on screen. Level aim (setback infinite) falls back
+    // to a small schematic margin — the banner already warns a level aim
+    // can't reach a pit floor; no pit → setback 0 → rig and bit coincide.
     var ea = G.effAngles(plan);
     var ra = ea.a0 * Math.PI / 180;
     var sbTrue = ra > 0.002 ? G.num(plan.entryDepth, 0) / Math.tan(ra) : Infinity;
-    // the margin is ~one rod spacing so the entry cluster keeps an even rhythm
-    // (rig → margin → pit → rod 1 → prelim rings); the true setback lives in
-    // the banner/PDF. Steep aims whose true setback fits still draw collinear.
-    var rigCap = Math.max(Math.min(G.rodLength(bore), total * 0.15), total * 0.02);
-    var rigM = Math.max(0, Math.min(sbTrue, rigCap));
+    var rigM = G.num(plan.entryDepth, 0) > 0.001
+      ? (isFinite(sbTrue) ? sbTrue : Math.max(G.rodLength(bore), total * 0.05))
+      : 0;
     var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
@@ -103,10 +100,12 @@
       svg.push('<line x1="' + padL + '" y1="' + y + '" x2="' + (padL + plotW) + '" y2="' + y + '" class="grid"/>');
       svg.push('<text x="' + (padL - 7) + '" y="' + (y + 3.5) + '" class="ax" text-anchor="end">' + G.num(d, dStep < 1 ? 1 : 0) + '</text>');
     }
-    // station gridlines + labels
-    var sStep = niceStep(total, 6);
-    for (var s = 0; s <= total + 0.0001; s += sStep) {
-      var x = X(s);
+    // station gridlines + labels — station 0 = the RIG (point 0), so labels
+    // read distance from the rig; the bit sits at its setback
+    var span = total + rigM;
+    var sStep = niceStep(span, 6);
+    for (var s = 0; s <= span + 0.0001; s += sStep) {
+      var x = X(s - rigM);
       svg.push('<line x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (padT + plotH) + '" class="grid"/>');
       svg.push('<text x="' + x + '" y="' + (padT + plotH + 16) + '" class="ax" text-anchor="middle">' + G.num(s, sStep < 1 ? 1 : 0) + '</text>');
     }
@@ -114,7 +113,7 @@
     // axes titles — depth label is rotated up the left margin so it can never
     // collide with the "ground surface" caption
     svg.push('<text class="axl" text-anchor="middle" transform="rotate(-90 13 ' + (padT + plotH / 2) + ')" x="13" y="' + (padT + plotH / 2) + '">depth ' + HB.unitLabel(u) + '</text>');
-    svg.push('<text x="' + (padL + plotW) + '" y="' + (padT + plotH + 30) + '" class="axl" text-anchor="end">station ' + HB.unitLabel(u) + ' \u2192</text>');
+    svg.push('<text x="' + (padL + plotW) + '" y="' + (padT + plotH + 30) + '" class="axl" text-anchor="end">station from rig ' + HB.unitLabel(u) + ' \u2192</text>');
     svg.push('<text x="' + (padL + 4) + '" y="' + (padT - 16) + '" class="ground-lbl">ground surface</text>');
 
     // ground line

@@ -31,10 +31,12 @@ every change; the open queue is right under it.
 their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 
 **Open questions parked with the user (answers change maths, not just UI):**
-- Station datum: the profile draws the rig at horizontal 0 ("rig 0 @ ground"),
-  but rod/utility stations remain measured from the soil entry. The user floated
-  moving the station datum to the rig — NOT done (calc-side change) pending
-  confirmation.
+- Station datum (PARTIALLY answered, round 8): the profile geometry + axis now
+  start at the RIG (point 0 = rig at ground; margin = true setback; axis labels
+  = distance from rig). Rod/utility LOG stations still count from the soil
+  entry (rod n = n·rodLength — rods-in-hole): deliberate, because rod counting
+  shouldn't depend on the rig angle. Full re-datum of the log columns is
+  parked — ask if the user wants it after all.
 
 (The entry-pitch question was ANSWERED in round 8 — see below.)
 
@@ -132,13 +134,15 @@ equipment**: the rig's aim angle IS rod 1's underground angle (collinear), and
 steering ("adjust") happens from rod 2 on within max rod bend. Baked in:
 `plan.rigSetback` is **gone** (was a visual knob, default 1) — the
 true setback is derived (pit depth ÷ tan(entry angle)) and reported in the
-prelim banner + PDF; the profile stays **bore-centric** — the pivot gets only
-a small visual margin (= ~one rod spacing, so the entry cluster keeps an even
-rhythm — margin/pit/rod-1/rings all step by one rod; laying out the true
-setback rescaled the plot and squashed the curve, and a wide margin made the
-string dominate — both caught in field-test round 8); label is `rig 0 @ ground`, the ONE angle
-rides the rod-1 label (never a separate "string angle"); `G.entryPitch` returns the single assembly angle + setback (the
-string/rod split is retired); `G.startPlan` models steering as a reachable
+prelim banner + PDF; **the profile datum is THE RIG = point 0** — the margin
+IS the true setback (pit ÷ tan aim), the station axis starts at the rig
+("station from rig →"), the bit sits at its setback station, and string +
+rod 1 are collinear on screen (the rig keeps getting left out of the
+calms — user, twice — so the bit is now DERIVED from rig + angle + pit,
+not the other way round; a wide margin is meaningful axis space now, and
+the thinned string keeps it readable); label is `rig 0 @ ground`, the ONE
+angle rides the rod-1 label (never a separate "string angle");
+`G.entryPitch` gains `stringLen` (along the line); `G.startPlan` models steering as a reachable
 depth **band**: rod 1 fixed at the aim, rods 2..n each with grade within ±cap
 AND change ≤ cap per rod (greedy extremes; reason `kink` = the next rod can't
 be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, and
@@ -146,7 +150,7 @@ be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, a
 `bendPct` = angle **change** vs the previous rod (rod 1 vs the rig aim),
 `bendOk` covers grade + change, **rod 1 exempt** (follows the rig); the prelim's
 design kink check matches. Banner/PDF wording: "Aim the rig at …", "rig +
-string + rod 1 = one assembly". Build stamp 2026.12.15.6, SW v7, standalone
+string + rod 1 = one assembly". Build stamp 2026.12.15.7, SW v8, standalone
 rebuilt.
 
 **Agreed pending work (their "#1 and #2"):**
