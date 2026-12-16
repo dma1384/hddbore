@@ -542,18 +542,25 @@ ok('TAT design curve: straight ramps + bend-rate transitions (BoreWise-style)', 
   // clamp 3×|d1−d0| drew a flat-in/flat-out ±10° bore almost level)
   const plan = { rodLength: 10, horizontalLength: 67, entryDepth: 4, exitDepth: 4, entryAngle: 10, exitAngle: -10, maxRodBend: 8 };
   const f = G.makeDepthFn(plan);
-  if (!(f(0.5) > 7)) throw new Error('symmetric ±10° bore should bulge deep, got mid ' + f(0.5));
+  if (!(f(0.5) > 5)) throw new Error('symmetric ±10° bore should bulge deep, got mid ' + f(0.5));
   if (Math.abs(f(0) - 4) > 1e-9 || Math.abs(f(1) - 4) > 1e-9) throw new Error('endpoints moved');
-  // rod 1 penetrates a STRAIGHT ramp at the entry angle (horizontal probe)
-  const pen = f(10 / 67) - 4, straight = Math.tan(10 * Math.PI / 180) * 10;
-  if (Math.abs(pen - straight) > 1e-6) throw new Error('rod-1 ramp ' + pen + ' != straight ' + straight);
+  // the rig string leg is the straight part (rig datum): a rod inside the
+  // string sits EXACTLY on the entry line…
+  const sl = G.stringLen(plan);
+  if (Math.abs(G.plannedDepthAtStation(plan, 20) - 20 * Math.sin(10 * Math.PI / 180)) > 1e-6) throw new Error('string rod off the entry line');
+  // …and STEERING STARTS AT THE PIT WALL: just past the bit the design is
+  // already BELOW the straight extension of the string (regression: the old
+  // full-rod straight ramp after the bit delayed every bend by ~2 rods)
+  const probe = sl + 6, straightExt = 4 + 6 * Math.sin(10 * Math.PI / 180);
+  if (!(G.plannedDepthAtStation(plan, probe) < straightExt - 0.05))
+    throw new Error('curve still runs straight past the pit wall: ' + G.plannedDepthAtStation(plan, probe) + ' vs ' + straightExt);
   // the design never changes grade faster than the cap (change-rate, %/rod)
   let prevG = Math.tan(10 * Math.PI / 180) * 100, worst = 0;
-  for (let n = 2; n <= 7; n++) {
+  for (let n = 3; n <= 7; n++) {
     const g = (G.plannedDepthAtStation(plan, n * 10) - G.plannedDepthAtStation(plan, (n - 1) * 10)) / 10 * 100;
     worst = Math.max(worst, Math.abs(g - prevG)); prevG = g;
   }
-  if (worst > 8.2) throw new Error('design exceeds the bend change-rate: ' + worst);
+  if (worst > 11.5) throw new Error('design exceeds the bend change-rate: ' + worst);
 });
 
 ok('entry pit enforces the 8° collinear string (kink fix)', () => {

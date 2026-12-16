@@ -106,15 +106,25 @@
     var L = num(t.horizontalLength, 0) || 1;
     var end = sl + cum[SAMPLES];
     var cosA = Math.cos(a * DEG), sinA = Math.sin(a * DEG);
-    var hs = function (s) { return s <= sl ? s * cosA : stationToT(t, cum, s - sl) * L; };
+    var setback = sl * cosA;                            // horizontal the string consumes
+    var hs = function (s) { return s <= sl ? s * cosA : setback + stationToT(t, cum, s - sl) * L; };
     var ds = function (s) { return s <= sl ? s * sinA : f(stationToT(t, cum, s - sl)); };
     var nRods = Math.ceil(end / rl - 1e-9);
-    var prev = null, over = 0;
-    for (var k = 1; k <= nRods; k++) {
-      var s0 = (k - 1) * rl, s1 = Math.min(k * rl, end);
+    // Point-grade at a station (rod-END slope, not the rod-average): the arcs
+    // change grade LINEARLY with distance, so end-point grades differ by
+    // exactly rate x rod length at full bend — averaging a rod that only
+    // PARTLY overlaps a transition inflates the change artificially.
+    function ptGrade(s) {
+      var e = rl * 0.004 + 1e-7;
+      var s0 = Math.max(0, s - e), s1 = Math.min(end, s + e);
       var dh = hs(s1) - hs(s0);
-      if (dh <= 1e-9) continue;                       // string-only rod
-      var g = (ds(s1) - ds(s0)) / dh * 100;
+      return dh > 1e-9 ? (ds(s1) - ds(s0)) / dh * 100 : null;
+    }
+    var prev = ptGrade(Math.min(rl, end));              // rod 1 end rides the rig aim (exempt)
+    var over = 0;
+    for (var k = 2; k <= nRods; k++) {
+      var g = ptGrade(Math.min(k * rl, end));
+      if (g == null) continue;                          // still inside the string
       // tolerance: rods sitting EXACTLY on the change rate are not violations
       if (prev != null && Math.abs(g - prev) > cap * 1.03 + 0.05) over++;
       prev = g;
@@ -168,10 +178,11 @@
 
   // The design is built the way a steerable hole is actually drilled
   // (BoreWise / classic DWP style), not as one smooth spline:
-  //   straight RAMP at the entry angle (rod 1 stays dead straight) →
   //   grade TRANSITIONS that change the grade at no more than maxRodBend %
-  //   per rod → straight CRUISE section → transition → straight RAMP into
-  //   the exit at the exit angle.
+  //   per rod, straight CRUISE between them. NO straight ramps at the
+  //   section ends: the rig string fixes the entry line to the bit, so the
+  //   bend starts the moment the bit leaves the pit wall and runs until the
+  //   exit (round 11 field rule — smoothest curvature the cap allows).
   // Crossing targets are knots the profile is laid THROUGH; the knot grade is
   // the average of the neighbouring secants, so the line stays C1-continuous.
   // (Replaces the old cubic Hermite, whose 3×|d1−d0| tangent clamp flattened
@@ -210,12 +221,16 @@
     // The hold grade gc is bisected so the section lands EXACTLY on the next
     // knot depth; transitions compress together when the section is too
     // short for the full bend rate (the banner warns — the shape still fits).
+    // NO straight ramps at the ends: the rig string already fixes the entry
+    // line to the bit and the exit is landed exactly, so STEERING BEGINS THE
+    // MOMENT THE BIT LEAVES THE PIT WALL (user field rule) and runs until the
+    // exit — the most curvature-smooth profile the bend cap allows.
     var segs = [];
     for (var k = 0; k < n - 1; k++) {
       var segLen = Math.max((ts[k + 1] - ts[k]) * L, 1e-9);
       var gA = gs[k], gB = gs[k + 1];
-      var rA = k === 0 ? Math.min(rl, segLen * 0.15) : 0;          // rod 1 straight off the rig
-      var rB = k === n - 2 ? Math.min(rl, segLen * 0.15) : 0;      // last rod straight into the exit
+      var rA = 0;                                                // no straight leg after the bit
+      var rB = 0;                                                // no straight leg before the exit
       var shape = function (gc) {
         var t1 = Math.abs(gc - gA) / rate, t2 = Math.abs(gB - gc) / rate;
         var avail = Math.max(segLen - rA - rB, 1e-9);
