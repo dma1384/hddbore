@@ -221,6 +221,9 @@ h1, h2, h3 { margin: 0; line-height: 1.2; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .hint { font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 .hint a { color: var(--blue); font-weight: 600; text-decoration: underline; }
+/* rig setback lever (Plan tab): trig readout + steeper-angle chips */
+.rig-lever { background: var(--field); border: 1px dashed var(--line); border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; margin: 8px 0 2px; }
+.lever-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
 hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 

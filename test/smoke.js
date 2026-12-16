@@ -534,6 +534,28 @@ ok('entry pit enforces the 8° collinear string (kink fix)', () => {
   if (!(sp.recAngle >= 8 - 1e-9 && sp.recLift)) throw new Error('startPlan rec must carry the pit minimum');
 });
 
+ok('rig-setback lever shows the trig and steeper-angle chips re-aim the rig', () => {
+  const b = HB.store.getBore(bore.id);
+  const old = { d: b.plan.entryDepth, a: b.plan.entryAngle };
+  b.plan.entryDepth = 3; b.plan.entryAngle = 8;
+  HB.renderBore(b, { tab: 'plan' });
+  const lv = w.document.querySelector('#rig-lever .rig-lever');
+  if (!lv) throw new Error('no rig-lever row with a pit set');
+  if (lv.textContent.indexOf('21') < 0) throw new Error('setback 3/tan(8°) ≈ 21.4 not shown: ' + lv.textContent);
+  const chip = w.document.querySelector('#rig-lever [data-lever="ang"]');
+  if (!chip) throw new Error('no steeper-angle lever chips');
+  chip.click();
+  if (Math.abs(+HB.store.getBore(bore.id).plan.entryAngle - 10) > 1e-9) throw new Error('chip should set entry angle 10°');
+  const rec = w.document.querySelector('#rig-lever [data-lever="rec"]');
+  if (!rec) throw new Error('no back-to-recommendation chip after a typed angle');
+  rec.click();
+  if (HB.store.getBore(bore.id).plan.entryAngle !== null) throw new Error('rec chip should clear the typed angle');
+  b.plan.entryDepth = 0;
+  HB.renderBore(b, { tab: 'plan' });
+  if (w.document.querySelector('#rig-lever .rig-lever')) throw new Error('lever must hide without a pit (rig = bit)');
+  b.plan.entryDepth = old.d; b.plan.entryAngle = old.a;
+});
+
 ok('rod stations are rig-datum: rod 1 ends one rod length FROM THE RIG', () => {
   // the user's field rule: "starting from the rig the rods are every 10 ft —
   // the 1st rod starts 10 after the rig" — the rig string IS rods 1..k

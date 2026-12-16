@@ -181,6 +181,7 @@
             angleNum('Entry angle (down +)', 'entryAngle', b) +
             angleNum('Exit angle (down +)', 'exitAngle', b) +
           '</div>' +
+          '<div id="rig-lever"></div>' +
           '<div class="grid2">' +
             planNum('Product / pipe \u2300', 'pipeDiameter', b, 0.25, 'in') +
             '<label class="field"><span>Reamer \u2300 (in)</span><input class="input" type="number" step="0.25" data-plan="reamerDiameter" value="' + (b.plan.reamerDiameter == null ? '' : G.num(b.plan.reamerDiameter, 0)) + '" placeholder="' + HB.recReamer(b.plan) + ' rec"></label>' +
@@ -271,6 +272,25 @@
         HB.store.updateBore(b);
         refreshPlanDerived(b);
       });
+    });
+
+    // rig-lever chips: steeper entry angle (or back to the recommendation)
+    HB.on(body, 'click', '[data-lever]', function (e, t) {
+      if (t.dataset.lever === 'ang') {
+        b.plan.entryAngle = +t.dataset.val;
+        b.plan._anglesTouched = true;
+      } else {
+        b.plan.entryAngle = null;
+      }
+      HB.store.updateBore(b);
+      var inp = HB.$('#tab-body [data-plan="entryAngle"]');
+      if (inp) inp.value = (b.plan.entryAngle == null) ? ''
+        : (HB.anglePct() ? +HB.degToPct(b.plan.entryAngle).toFixed(2) : b.plan.entryAngle);
+      refreshPlanDerived(b);
+      var pit = G.num(b.plan.entryDepth, 0);
+      if (pit > 0.001) {
+        HB.toast('Rig now \u2248 ' + HB.fmt.len(pit / Math.tan(Math.max(G.effAngles(b.plan).a0, 1) * Math.PI / 180), b.units, 1) + ' from the pit');
+      }
     });
 
     HB.on(body, 'click', '[data-gps]', function (e, t) { grabGPS(b, t.dataset.gps); });
@@ -414,6 +434,42 @@
     return g ? (g.lat.toFixed(6) + ', ' + g.lng.toFixed(6) + (g.acc ? ' \u00B1' + g.acc + ' m' : '')) : '<i>not set</i>';
   }
 
+  // Rig setback LEVERS (Plan tab): how far back the rig sits is pure trig —
+  // setback = pit ÷ tan(entry angle), so the 8° pit minimum costs ~7.1 ×
+  // pit depth of room. The levers that bring the rig closer are a steeper
+  // entry angle (chips set it in place — the ANGLE stays the input; there is
+  // deliberately no setback input, see HANDOFF retractions) or a shallower
+  // pit (edit the pit field). Hidden when there is no pit (rig = bit).
+  function renderRigLever(b) {
+    var host = HB.$('#rig-lever');
+    if (!host) return;
+    var pit = G.num(b.plan.entryDepth, 0);
+    if (pit <= 0.001) { host.innerHTML = ''; return; }
+    var DEG = Math.PI / 180;
+    var ea = G.effAngles(b.plan);
+    var sb = pit / Math.tan(Math.max(ea.a0, 1) * DEG);
+    var u = b.units;
+    var chips = [10, 12, 15, 20, 25, 30, 35, 40].filter(function (c) {
+      return c > ea.a0 + 0.001 && pit / Math.tan(c * DEG) < sb * 0.85;
+    }).slice(0, 4).map(function (c) {
+      var lbl = HB.anglePct() ? (+HB.degToPct(c).toFixed(1)) + '%' : c + '\u00B0';
+      return '<button class="btn ghost small" data-lever="ang" data-val="' + c + '">' +
+        lbl + ' \u2192 ' + HB.fmt.len(pit / Math.tan(c * DEG), u, 1) + '</button>';
+    });
+    if (b.plan.entryAngle != null && b.plan.entryAngle !== '') {
+      chips.push('<button class="btn ghost small" data-lever="rec">\u21A9 recommendation \u00B7 ' +
+        HB.fmt.len(pit / Math.tan(Math.max(ea.recAngle, 1) * DEG), u, 1) + '</button>');
+    }
+    host.innerHTML = '<div class="rig-lever"><b>\uD83C\uDFD7 Rig sits \u2248 ' + HB.fmt.len(sb, u, 1) +
+      ' from the pit</b>' +
+      (ea.lifted ? ' <span class="muted small">(aim lifted to the 8\u00B0 pit minimum)</span>' : '') +
+      ' \u00B7 setback = pit \u00F7 tan(angle) \u2014 a ' + HB.fmt.len(pit, u, 1) +
+      ' pit at ' + HB.fmt.angle(ea.a0) + ' needs this much room. Bring the rig closer with a steeper entry:' +
+      (chips.length ? '<span class="lever-chips">' + chips.join('') + '</span>'
+                    : '<span class="muted small"> Already at the steepest practical angle.</span>') +
+      '</div>';
+  }
+
   function refreshPlanDerived(b) {
     var badge = HB.$('#plan-badge');
     var sum = HB.$('#plan-summary');
@@ -432,6 +488,7 @@
     HB.viz.profile(prof, b, { interactive: true });
     renderTargetList(b, HB.$('#tg-list'));
     renderRodSchedule(b, HB.$('#rod-schedule'));
+    renderRigLever(b);
   }
 
   // Field-aid table: for every planned rod, the target depth straight off the
