@@ -556,6 +556,52 @@ ok('rig-setback lever shows the trig and steeper-angle chips re-aim the rig', ()
   b.plan.entryDepth = old.d; b.plan.entryAngle = old.a;
 });
 
+ok('drawn design curve passes exactly through its prelim rings', () => {
+  const b = HB.store.getBore(bore.id);
+  const old = { a: b.plan.entryAngle, x: b.plan.exitAngle, L: b.plan.horizontalLength, d: b.plan.entryDepth };
+  // steep grades maximise the arc-vs-horizontal mismatch the old sampling had
+  b.plan.entryAngle = 25; b.plan.exitAngle = -25; b.plan.entryDepth = 2; b.plan.horizontalLength = 60;
+  HB.renderBore(b, { tab: 'plan' });
+  const svg = w.document.querySelector('#plan-profile svg');
+  const pl = svg && svg.querySelector('polyline.planned');
+  if (!pl) throw new Error('no planned polyline');
+  const pts = pl.getAttribute('points').trim().split(/\s+/).map(s => s.split(',').map(Number));
+  const rings = [...svg.querySelectorAll('circle.rod-prelim')];
+  if (rings.length < 3) throw new Error('need prelim rings, got ' + rings.length);
+  for (const ri of [0, 1, Math.floor(rings.length / 2), rings.length - 2]) {
+    const c = rings[ri];
+    const cx = +c.getAttribute('cx'), cy = +c.getAttribute('cy');
+    let on = null;
+    for (let i = 1; i < pts.length; i++)
+      if (pts[i - 1][0] <= cx && cx <= pts[i][0]) {
+        const f = (cx - pts[i - 1][0]) / ((pts[i][0] - pts[i - 1][0]) || 1);
+        on = pts[i - 1][1] + f * (pts[i][1] - pts[i - 1][1]);
+      }
+    if (on == null) throw new Error('ring ' + ri + ' outside the polyline span');
+    if (Math.abs(on - cy) > 1.5) throw new Error('ring ' + ri + ' off the drawn curve by ' + (on - cy).toFixed(2) + 'px');
+  }
+  b.plan.entryAngle = old.a; b.plan.exitAngle = old.x; b.plan.horizontalLength = old.L; b.plan.entryDepth = old.d;
+});
+
+ok('entry pit is CUT OUT of the ground line (open excavation rig→bit)', () => {
+  const b = HB.store.getBore(bore.id);
+  const old = { d: b.plan.entryDepth };
+  b.plan.entryDepth = 2;
+  HB.renderBore(b, { tab: 'plan' });
+  const svg = w.document.querySelector('#plan-profile svg');
+  const g = svg.querySelector('path.ground');
+  if (!g) throw new Error('ground not cut around the pit (still a full-width lid)');
+  const d = g.getAttribute('d');
+  if ((d.match(/L/g) || []).length < 4) throw new Error('ground path degenerate: ' + d);
+  if (!svg.querySelector('polygon.pit')) throw new Error('no fill-only pit void polygon');
+  // no-pit bore must fall back to the plain continuous ground line
+  b.plan.entryDepth = 0;
+  HB.renderBore(b, { tab: 'plan' });
+  const svg2 = w.document.querySelector('#plan-profile svg');
+  if (svg2.querySelector('path.ground') || !svg2.querySelector('line.ground')) throw new Error('no-pit bore must keep the plain ground line');
+  b.plan.entryDepth = old.d;
+});
+
 ok('rod stations are rig-datum: rod 1 ends one rod length FROM THE RIG', () => {
   // the user's field rule: "starting from the rig the rods are every 10 ft —
   // the 1st rod starts 10 after the rig" — the rig string IS rods 1..k

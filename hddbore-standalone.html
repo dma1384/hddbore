@@ -733,7 +733,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 [data-theme="dark"] #rod-schedule .row-next td { background: #1c3050; }
 [data-theme="dark"] .bend-warn { background: #3a1d1a; color: #f28b82; border-color: #5c2b26; }
 [data-theme="dark"] .bend-ok { background: #16301f; color: #7fd8a2; border-color: #245c38; }
-[data-theme="dark"] .profile-host .pit { fill: rgba(242, 163, 60, .10); stroke: rgba(242, 163, 60, .38); }
+[data-theme="dark"] .profile-host .pit { fill: rgba(242, 163, 60, .10); }
 [data-theme="dark"] .ut-hit { background: #3a1d1a; color: #f28b82; border-color: #5c2b26; }
 [data-theme="dark"] .rod-table .row-cross td { background: rgba(242, 163, 60, .10); }
 [data-theme="dark"] .toast:not(.toast-warn):not(.toast-info) { background: #2e415a; }
@@ -927,7 +927,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .profile-svg .grid { stroke: var(--line); stroke-width: 1; }
 .profile-svg .ax { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .profile-svg .axl { fill: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
-.profile-svg .ground { stroke: #8b5e34; stroke-width: 2.5; }
+.profile-svg .ground { stroke: #8b5e34; stroke-width: 2.5; fill: none; stroke-linejoin: round; }
 .profile-svg .ground-lbl { fill: #8b5e34; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
 .profile-svg .planned { fill: none; stroke: #94a3b8; stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linecap: round; }
 .profile-svg .actual { fill: none; stroke: var(--blue); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -1120,7 +1120,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 /* max rod bend flag */
 .bend-warn { background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .bend-ok { background: #e9f7ef; color: #1e7e46; border: 1px solid #c5e8d4; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
-.profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: rgba(146, 108, 42, .5); stroke-dasharray: 5 3; }
+.profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: none; }
 .ut-hit { display: inline-block; background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
 .rod-table .row-cross td { background: rgba(242, 153, 74, .12); }
 .rod-table .row-rig td { font-style: italic; opacity: .8; border-top: 1px dashed var(--line, #ccc); }
@@ -1460,8 +1460,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var total = cum[SAMPLES];
     var out = [];
     for (var i = 0; i <= samples; i++) {
+      // Sample uniformly in STATION and map each station back to a curve
+      // fraction through the SAME arc table plannedDepthAtStation uses, so
+      // the drawn curve and the prelim rings agree exactly. (Pairing
+      // arc-length stations with horizontal-fraction depths slid the line
+      // off its own rings where grades are steep.)
       var station = sl + (i / samples) * total;
-      out.push({ station: station, depth: f(i / samples) });
+      out.push({ station: station, depth: f(stationToT(plan, cum, station - sl)) });
     }
     return out;
   }
@@ -2325,7 +2330,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.16.16';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.17';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -4834,6 +4839,22 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     return step * mag;
   }
 
+  // Catmull-Rom → cubic Bézier path through points: passes EXACTLY through
+  // every point, tangents average the neighbours → one clean curve, no
+  // straight-chord corners (used for the logged/actual path).
+  function smoothD(pts) {
+    var n = pts.length;
+    if (n < 3) return 'M' + pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' L');
+    var d = 'M' + pts[0].x.toFixed(1) + ',' + pts[0].y.toFixed(1);
+    for (var i = 0; i < n - 1; i++) {
+      var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || pts[i + 1];
+      d += ' C' + (p1.x + (p2.x - p0.x) / 6).toFixed(1) + ',' + (p1.y + (p2.y - p0.y) / 6).toFixed(1) +
+        ' ' + (p2.x - (p3.x - p1.x) / 6).toFixed(1) + ',' + (p2.y - (p3.y - p1.y) / 6).toFixed(1) +
+        ' ' + p2.x.toFixed(1) + ',' + p2.y.toFixed(1);
+    }
+    return d;
+  }
+
   function depthColor(d, maxD, minD) {
     var t = maxD === minD ? 0 : (d - minD) / (maxD - minD);
     t = Math.max(0, Math.min(1, t));
@@ -4928,8 +4949,21 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     svg.push('<text x="' + (padL + plotW) + '" y="' + (padT + plotH + 30) + '" class="axl" text-anchor="end">station from rig ' + HB.unitLabel(u) + ' \u2192</text>');
     svg.push('<text x="' + (padL + plotW) + '" y="' + (padT - 16) + '" class="ground-lbl" text-anchor="end">ground surface</text>');
 
-    // ground line
-    svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
+    // Ground — with an entry pit the surface is OPEN from the rig lip to the
+    // bit: the whole rig+string leg sits in that air space (one-assembly
+    // rule), so the surface drops at the rig lip, runs the pit floor under
+    // the string, and rises at the soil face where the bit enters
+    // UNDISTURBED ground — undisturbed ground level on to the exit from there.
+    var ed0 = G.num(plan.entryDepth, 0);
+    if (ed0 > 0.001 && isFinite(sl) && sl > 0.01) {
+      svg.push('<path class="ground" d="M' + padL + ',' + padT +
+        ' L' + X(0).toFixed(1) + ',' + Y(ed0).toFixed(1) +
+        ' L' + X(sl).toFixed(1) + ',' + Y(ed0).toFixed(1) +
+        ' L' + X(sl).toFixed(1) + ',' + padT +
+        ' L' + (padL + plotW) + ',' + padT + '"/>');
+    } else {
+      svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
+    }
 
     // ---- planned (design) curve — starts AT THE RIG (point 0) ----
     // One continuous path: straight along the rig string (rig → bit at the
@@ -4991,8 +5025,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     // ---- actual path ----
     var act = G.actualProfile(bore);
     if (act.length > 1) {
-      var actPts = act.map(function (p) { return X(p.station).toFixed(1) + ',' + Y(p.depth).toFixed(1); }).join(' ');
-      svg.push('<polyline points="' + actPts + '" class="actual"/>');
+      // Smooth path through the logged points (Catmull-Rom → cubic Bézier):
+      // passes EXACTLY through every logged rod but drops the straight-chord
+      // corners, so the logged line reads as a clean curve.
+      var actPx = act.map(function (p) { return { x: X(p.station), y: Y(p.depth) }; });
+      svg.push('<path class="actual" d="' + smoothD(actPx) + '"/>');
     }
 
     // rod markers
@@ -5010,12 +5047,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     // and the entry marker sits at the pit's right edge. Rig at ground, stn 0.
     var ex = X(sl), ey = Y(0);        // bit sits at station stringLen
     var ed = G.num(plan.entryDepth, 0);
-    var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2, sl);
-    svg.push('<rect x="' + X(sl - pitW) + '" y="' + Y(0) + '" width="' + (X(sl) - X(sl - pitW)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
-    // label inside the void at ground level (left edge) — right of the entry
-    // point is the rod-1 tangent label + prelim ring 1 zone (collision zone),
-    // and it would read as if the ground ahead of the bit were open.
-    svg.push('<text x="' + (X(sl - pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
+    // Entry pit void tint — the dug-out air space from the rig lip to the
+    // bit (matches the ground path). Walls + floor belong to the ground
+    // path, so this is a FILL-only polygon; it never closes the opening.
+    if (ed > 0.001 && isFinite(sl) && sl > 0.01) {
+      svg.push('<polygon class="pit" points="' + X(0).toFixed(1) + ',' + Y(0).toFixed(1) +
+        ' ' + X(0).toFixed(1) + ',' + Y(ed).toFixed(1) + ' ' + X(sl).toFixed(1) + ',' + Y(ed).toFixed(1) +
+        ' ' + X(sl).toFixed(1) + ',' + Y(0).toFixed(1) + '"/>');
+      // Label under the pit floor, centred — the string cuts diagonally
+      // through the void itself, and under the floor nothing else lives.
+      svg.push('<text x="' + X(sl / 2).toFixed(1) + '" y="' + (Y(ed) + 13).toFixed(1) + '" class="mk-lbl" text-anchor="middle">entry pit</text>');
+    }
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     // Rig + rod 1: one assembly at the entry angle. The design curve above

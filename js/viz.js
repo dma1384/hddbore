@@ -17,6 +17,22 @@
     return step * mag;
   }
 
+  // Catmull-Rom → cubic Bézier path through points: passes EXACTLY through
+  // every point, tangents average the neighbours → one clean curve, no
+  // straight-chord corners (used for the logged/actual path).
+  function smoothD(pts) {
+    var n = pts.length;
+    if (n < 3) return 'M' + pts.map(function (p) { return p.x.toFixed(1) + ',' + p.y.toFixed(1); }).join(' L');
+    var d = 'M' + pts[0].x.toFixed(1) + ',' + pts[0].y.toFixed(1);
+    for (var i = 0; i < n - 1; i++) {
+      var p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || pts[i + 1];
+      d += ' C' + (p1.x + (p2.x - p0.x) / 6).toFixed(1) + ',' + (p1.y + (p2.y - p0.y) / 6).toFixed(1) +
+        ' ' + (p2.x - (p3.x - p1.x) / 6).toFixed(1) + ',' + (p2.y - (p3.y - p1.y) / 6).toFixed(1) +
+        ' ' + p2.x.toFixed(1) + ',' + p2.y.toFixed(1);
+    }
+    return d;
+  }
+
   function depthColor(d, maxD, minD) {
     var t = maxD === minD ? 0 : (d - minD) / (maxD - minD);
     t = Math.max(0, Math.min(1, t));
@@ -111,8 +127,21 @@
     svg.push('<text x="' + (padL + plotW) + '" y="' + (padT + plotH + 30) + '" class="axl" text-anchor="end">station from rig ' + HB.unitLabel(u) + ' \u2192</text>');
     svg.push('<text x="' + (padL + plotW) + '" y="' + (padT - 16) + '" class="ground-lbl" text-anchor="end">ground surface</text>');
 
-    // ground line
-    svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
+    // Ground — with an entry pit the surface is OPEN from the rig lip to the
+    // bit: the whole rig+string leg sits in that air space (one-assembly
+    // rule), so the surface drops at the rig lip, runs the pit floor under
+    // the string, and rises at the soil face where the bit enters
+    // UNDISTURBED ground — undisturbed ground level on to the exit from there.
+    var ed0 = G.num(plan.entryDepth, 0);
+    if (ed0 > 0.001 && isFinite(sl) && sl > 0.01) {
+      svg.push('<path class="ground" d="M' + padL + ',' + padT +
+        ' L' + X(0).toFixed(1) + ',' + Y(ed0).toFixed(1) +
+        ' L' + X(sl).toFixed(1) + ',' + Y(ed0).toFixed(1) +
+        ' L' + X(sl).toFixed(1) + ',' + padT +
+        ' L' + (padL + plotW) + ',' + padT + '"/>');
+    } else {
+      svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
+    }
 
     // ---- planned (design) curve — starts AT THE RIG (point 0) ----
     // One continuous path: straight along the rig string (rig → bit at the
@@ -174,8 +203,11 @@
     // ---- actual path ----
     var act = G.actualProfile(bore);
     if (act.length > 1) {
-      var actPts = act.map(function (p) { return X(p.station).toFixed(1) + ',' + Y(p.depth).toFixed(1); }).join(' ');
-      svg.push('<polyline points="' + actPts + '" class="actual"/>');
+      // Smooth path through the logged points (Catmull-Rom → cubic Bézier):
+      // passes EXACTLY through every logged rod but drops the straight-chord
+      // corners, so the logged line reads as a clean curve.
+      var actPx = act.map(function (p) { return { x: X(p.station), y: Y(p.depth) }; });
+      svg.push('<path class="actual" d="' + smoothD(actPx) + '"/>');
     }
 
     // rod markers
@@ -193,12 +225,17 @@
     // and the entry marker sits at the pit's right edge. Rig at ground, stn 0.
     var ex = X(sl), ey = Y(0);        // bit sits at station stringLen
     var ed = G.num(plan.entryDepth, 0);
-    var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2, sl);
-    svg.push('<rect x="' + X(sl - pitW) + '" y="' + Y(0) + '" width="' + (X(sl) - X(sl - pitW)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
-    // label inside the void at ground level (left edge) — right of the entry
-    // point is the rod-1 tangent label + prelim ring 1 zone (collision zone),
-    // and it would read as if the ground ahead of the bit were open.
-    svg.push('<text x="' + (X(sl - pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
+    // Entry pit void tint — the dug-out air space from the rig lip to the
+    // bit (matches the ground path). Walls + floor belong to the ground
+    // path, so this is a FILL-only polygon; it never closes the opening.
+    if (ed > 0.001 && isFinite(sl) && sl > 0.01) {
+      svg.push('<polygon class="pit" points="' + X(0).toFixed(1) + ',' + Y(0).toFixed(1) +
+        ' ' + X(0).toFixed(1) + ',' + Y(ed).toFixed(1) + ' ' + X(sl).toFixed(1) + ',' + Y(ed).toFixed(1) +
+        ' ' + X(sl).toFixed(1) + ',' + Y(0).toFixed(1) + '"/>');
+      // Label under the pit floor, centred — the string cuts diagonally
+      // through the void itself, and under the floor nothing else lives.
+      svg.push('<text x="' + X(sl / 2).toFixed(1) + '" y="' + (Y(ed) + 13).toFixed(1) + '" class="mk-lbl" text-anchor="middle">entry pit</text>');
+    }
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     // Rig + rod 1: one assembly at the entry angle. The design curve above

@@ -52,7 +52,7 @@
 [data-theme="dark"] #rod-schedule .row-next td { background: #1c3050; }
 [data-theme="dark"] .bend-warn { background: #3a1d1a; color: #f28b82; border-color: #5c2b26; }
 [data-theme="dark"] .bend-ok { background: #16301f; color: #7fd8a2; border-color: #245c38; }
-[data-theme="dark"] .profile-host .pit { fill: rgba(242, 163, 60, .10); stroke: rgba(242, 163, 60, .38); }
+[data-theme="dark"] .profile-host .pit { fill: rgba(242, 163, 60, .10); }
 [data-theme="dark"] .ut-hit { background: #3a1d1a; color: #f28b82; border-color: #5c2b26; }
 [data-theme="dark"] .rod-table .row-cross td { background: rgba(242, 163, 60, .10); }
 [data-theme="dark"] .toast:not(.toast-warn):not(.toast-info) { background: #2e415a; }
@@ -246,7 +246,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .profile-svg .grid { stroke: var(--line); stroke-width: 1; }
 .profile-svg .ax { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .profile-svg .axl { fill: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
-.profile-svg .ground { stroke: #8b5e34; stroke-width: 2.5; }
+.profile-svg .ground { stroke: #8b5e34; stroke-width: 2.5; fill: none; stroke-linejoin: round; }
 .profile-svg .ground-lbl { fill: #8b5e34; font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
 .profile-svg .planned { fill: none; stroke: #94a3b8; stroke-width: 2.5; stroke-dasharray: 7 5; stroke-linecap: round; }
 .profile-svg .actual { fill: none; stroke: var(--blue); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -439,7 +439,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 /* max rod bend flag */
 .bend-warn { background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
 .bend-ok { background: #e9f7ef; color: #1e7e46; border: 1px solid #c5e8d4; border-radius: var(--radius-s); padding: 8px 12px; font-size: 13px; margin-bottom: 8px; }
-.profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: rgba(146, 108, 42, .5); stroke-dasharray: 5 3; }
+.profile-host .pit { fill: rgba(146, 108, 42, .16); stroke: none; }
 .ut-hit { display: inline-block; background: #fdecea; color: #b3261e; border: 1px solid #f6cfc9; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
 .rod-table .row-cross td { background: rgba(242, 153, 74, .12); }
 .rod-table .row-rig td { font-style: italic; opacity: .8; border-top: 1px dashed var(--line, #ccc); }

@@ -249,8 +249,13 @@
     var total = cum[SAMPLES];
     var out = [];
     for (var i = 0; i <= samples; i++) {
+      // Sample uniformly in STATION and map each station back to a curve
+      // fraction through the SAME arc table plannedDepthAtStation uses, so
+      // the drawn curve and the prelim rings agree exactly. (Pairing
+      // arc-length stations with horizontal-fraction depths slid the line
+      // off its own rings where grades are steep.)
       var station = sl + (i / samples) * total;
-      out.push({ station: station, depth: f(i / samples) });
+      out.push({ station: station, depth: f(stationToT(plan, cum, station - sl)) });
     }
     return out;
   }
