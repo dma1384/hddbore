@@ -14,8 +14,8 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `03f2969` (working tree clean, 56/56 smoke checks green).
-Build stamp **2026.12.15.14**, service worker **v15**, standalone rebuilt (436 KB).
+**State:** committed at `3e1c899` (working tree clean, 56/56 smoke checks green).
+Build stamp **2026.12.16.15**, service worker **v16**, standalone rebuilt (436 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -71,10 +71,13 @@ their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
   (station 0 = rig; the rig string is rods 1..kFull; bit at station
   stringLen). "From entry" horizontal columns/GPS maths stay entry-datum
   surface distances on purpose.
-- Round-9 field check: on a real flat bore with a pit the curve now bulges
-  (descends then rises back to exit depth at the 8° minimum). If they want
-  flatter flat-bore profiles, the lever is a shallower pit or a bigger
-  maxRodBend — confirm they like the new shapes.
+- ~~Round-9 field check~~ — ANSWERED round 11: user saw the new shapes and said
+  **"so this is better"** — the bulged flat-bore profiles are approved.
+- Round-11 ask: *why is the rig ~22 ft from the pit?* — answered: it's the
+  setback the entry angle forces (rig→bit horizontal = pit ÷ tan(angle) ≈ 7.1 ×
+  pit depth at the 8° minimum; 22 ft ⇒ ~3.1 ft pit). Steeper entry angle or
+  shallower pit = rig closer. If they ever want the rig visually closer, the
+  lever is the angle, not the drawing.
 
 **Current design-curve model (round 9 — don't re-litigate without the user):**
 `G.makeDepthFn` builds the profile the way a steerable hole is drilled
@@ -257,7 +260,12 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-10 rig-datum
+**Session history (what changed lately, newest first):** round-11 field-feedback
+fix (entry-pit void moved to the RIG side of the bit — the drawn entry was at
+the pit's LEFT edge but the bit breaks into undisturbed ground at the pit's FAR
+(right) wall, so void now spans station sl−pitW → sl, width clamped by sl, label
+moved inside the void's left edge; `viz.js` render only, maths untouched);
+round-10 rig-datum
 stations (rod 1 ends 1 rod from the rig; rig string = rods 1..k; bit station
 = stringLen); round-9 curve rebuild (TAT profile + 8° pit-string minimum +
 collinear rig leg — kink fixed, label collision fixed); round-8 entry-geometry
