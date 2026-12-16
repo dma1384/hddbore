@@ -464,8 +464,8 @@
         '<td>' + (r.done ? '\u2713 ' + HB.fmt.len(r.depth, b.units, 2) : '\u2014') + '</td></tr>';
     });
     var rigRow = '<tr class="row-rig"><td>rig</td><td>0.0</td><td>0.0</td><td>\u2014</td>' +
-      '<td>bit @ ' + HB.fmt.len(G.num(b.plan.entryDepth, 0), b.units, 2) + '</td><td>\u2014</td>' +
-      '<td>drill sits at ground level, string angles into the pit</td></tr>';
+      '<td>bit @ ' + HB.fmt.len(G.num(b.plan.entryDepth, 0), b.units, 2) + ' \u00B7 sta ' + HB.fmt.len(G.stringLen(b.plan), b.units, 1) + '</td><td>\u2014</td>' +
+      '<td>station 0 = rig \u2014 the rig string counts as the first rods</td></tr>';
     var sp = G.startPlan(b);
     var ok = sp.feasible && sp.userOk !== false;
     var check = '<div class="' + (ok ? 'bend-ok' : 'bend-warn') + '">' +
@@ -473,7 +473,9 @@
         ? (HB.anglePct()
             ? 'Aim the rig at <b>' + HB.fmt.pct(sp.recGrade, 1) + '</b> (' + HB.fmt.num(sp.recAngle, 1) + '\u00B0)'
             : 'Aim the rig at <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') +
-          ' \u2014 rig, string and rod 1 are one assembly at that angle; rods 2\u2013' + sp.rods + ' steer within max rod bend. Projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
+          ' \u2014 ' + (sp.stringRods > 0
+            ? (sp.stringRods === 1 ? 'the rig string holds that angle through rod 1' : 'the rig string holds that angle through rods 1\u2013' + sp.stringRods) + ' (bit at station ' + HB.fmt.len(G.stringLen(b.plan), b.units, 1) + '); rods ' + (sp.stringRods + 1) + '\u2013' + sp.totalRods + ' steer within max rod bend'
+            : 'rig, string and rod 1 are one assembly at that angle; rods 2\u2013' + sp.totalRods + ' steer within max rod bend') + '. Projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
               ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim \u2014 rod 1 follows it \u2014 lands in the exit pit.'
@@ -520,14 +522,18 @@
         ' \u2014 edit the utility (cover/depth/side) or delete the auto target to change them.</div>';
     }
     var ep = G.entryPitch(b.plan);
-    check += '<div class="hint" style="margin:6px 0 0">Rig, string and rod 1 are <b>one piece of equipment</b> \u2014 all three sit at <b>' +
+    var kStr = sp.stringRods;
+    check += '<div class="hint" style="margin:6px 0 0">' +
+      (kStr > 0
+        ? 'Rig + string are <b>one piece of equipment</b> \u2014 ' + (kStr === 1 ? 'rod 1 sits in the trough' : 'rods 1\u2013' + kStr + ' sit in the trough') + ' at <b>'
+        : 'Rig, string and rod 1 are <b>one piece of equipment</b> \u2014 all three sit at <b>') +
       HB.fmt.num(ep.deg, 1) + '\u00B0 (' + HB.fmt.pct(ep.pct, 1) + ' grade)</b>' +
-      (maxBend2 > 0 ? '; from rod 2 on, each rod may change angle by up to max rod bend (' + HB.fmt.pct(maxBend2, 1) + ')' : '') +
+      (maxBend2 > 0 ? '; from rod ' + (kStr + 1) + ' on, each rod may change angle by up to max rod bend (' + HB.fmt.pct(maxBend2, 1) + ')' : '') +
       '.</div>';
     host.innerHTML = check + '' +
-      '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
+      '<p class="hint">Stations count from the RIG (point 0): rod 1 ends one rod length from the rig \u2014 the rig string counts. Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
-        '<th>Rod</th><th>Station (along hole)</th><th>From entry (horiz.)</th><th>Pitch %</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
+        '<th>Rod</th><th>Station (from rig)</th><th>From entry (horiz.)</th><th>Pitch %</th><th>Target depth</th><th>% of bore</th><th>Logged</th>' +
       '</tr></thead><tbody>' + rigRow + rows.join('') + '</tbody></table></div>';
   }
 
@@ -797,7 +803,7 @@
       : (maxBend > 0 ? '<div class="bend-ok">Max rod bend ' + HB.fmt.pct(maxBend, 1) + ' — all rods within limit (rod 1 follows the rig)</div>' : '');
 
     var html = bannerHtml + '<table class="rod-table"><thead><tr>' +
-      '<th>Rod</th><th>Station</th><th>Planned</th><th>Depth</th><th>Var</th>' +
+      '<th>Rod</th><th>Station (rig)</th><th>Planned</th><th>Depth</th><th>Var</th>' +
       '<th>Incl.</th><th class="hl">Bore %</th><th class="hl">Depth %</th><th></th><th></th>' +
       '</tr></thead><tbody>';
 
@@ -873,7 +879,7 @@
             }).join('') +
           '</select></label>' +
           '<div class="grid2">' +
-            '<label class="field"><span>Station (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-station" type="number" step="1" placeholder="along the bore"></label>' +
+            '<label class="field"><span>Station (' + HB.unitLabel(b.units) + ', from rig)</span><input class="input" id="ut-station" type="number" step="1" placeholder="along the bore, from the rig"></label>' +
             '<label class="field"><span>Utility depth (in)</span><input class="input" id="ut-depth" type="number" step="0.1" placeholder="cover to utility"></label>' +
           '</div>' +
           '<div class="grid2">' +
@@ -1022,7 +1028,7 @@
         body: '' +
           '<label class="field"><span>Name</span><input class="input" id="eu-name" value="' + HB.esc(ut.name) + '"></label>' +
           '<div class="grid2">' +
-            '<label class="field"><span>Station</span><input class="input" id="eu-st" type="number" step="1" value="' + G.num(ut.station, 0) + '"></label>' +
+            '<label class="field"><span>Station (from rig)</span><input class="input" id="eu-st" type="number" step="1" value="' + G.num(ut.station, 0) + '"></label>' +
             '<label class="field"><span>Depth (in)</span><input class="input" id="eu-d" type="number" step="0.1" value="' + G.num(ut.depth, 0) + '"></label>' +
           '</div>' +
           '<div class="grid2">' +
@@ -1536,7 +1542,7 @@
 
       '<h2 class="rp-h">Rod log <span class="rp-count">' + p.rodCount + ' rods &middot; ' + HB.fmt.pct(p.pct) + ' complete</span></h2>' +
       (rows.length
-        ? '<table class="rod-table rp-table"><thead><tr><th>Rod</th><th>Station</th><th>Planned</th><th>Depth</th><th>Var</th><th>Incl.</th><th>Bore&nbsp;%</th><th>Depth&nbsp;%</th><th>Note</th></tr></thead><tbody>' +
+        ? '<table class="rod-table rp-table"><thead><tr><th>Rod</th><th>Station (rig)</th><th>Planned</th><th>Depth</th><th>Var</th><th>Incl.</th><th>Bore&nbsp;%</th><th>Depth&nbsp;%</th><th>Note</th></tr></thead><tbody>' +
           rows.map(function (r) {
             var vc = Math.abs(r.variance) < 0.15 ? 'ok' : (Math.abs(r.variance) < 0.5 ? 'warn' : 'bad');
             return '<tr><td><b>' + r.n + '</b></td><td>' + HB.fmt.len(r.station, u, 1) + '</td><td>' + HB.fmt.len(r.planned, u, 2) +
@@ -1548,7 +1554,7 @@
         : '<p class="muted">No rods logged.</p>') +
 
       (b.utilities.length
-        ? '<h2 class="rp-h">Utilities</h2><table class="rod-table rp-table"><thead><tr><th>Name</th><th>Type</th><th>Station</th><th>Depth</th><th>Crossing</th><th>Cover</th><th>Bore @</th><th>Clearance</th><th>Status</th></tr></thead><tbody>' +
+        ? '<h2 class="rp-h">Utilities</h2><table class="rod-table rp-table"><thead><tr><th>Name</th><th>Type</th><th>Station (rig)</th><th>Depth</th><th>Crossing</th><th>Cover</th><th>Bore @</th><th>Clearance</th><th>Status</th></tr></thead><tbody>' +
           b.utilities.map(function (ut) {
             var c = G.utilityCover(b, ut);
             var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;

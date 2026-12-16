@@ -260,7 +260,7 @@
           '</div>' +
           '<div class="gps-row"><div class="gps-cell"><b>Position</b><div class="gps-val small" id="as-u-gpsval">not set — enter station</div></div>' +
           '<button class="btn small" data-asugps>Use my location</button></div>' +
-          '<label class="field"><span>Station (' + HB.unitLabel(s.units) + ')</span><input class="input" id="as-u-st" type="number" step="0.1"></label>' +
+          '<label class="field"><span>Station (' + HB.unitLabel(s.units) + ', from rig)</span><input class="input" id="as-u-st" type="number" step="0.1"></label>' +
           '<button class="btn ghost small" data-asuadd>+ Add this crossing</button>' +
           (st.utils.length ? '<div class="ut-list" style="margin-top:8px">' + st.utils.map(function (x) { return '<div class="ut-item"><div class="ut-main"><div class="ut-name">' + HB.esc(x.name) + '</div><div class="ut-sub">station ' + HB.fmt.len(x.station, s.units, 1) + ' · depth ' + HB.fmt.dia(x.depth) + (x.gps ? ' · located' : '') + '</div></div></div>'; }).join('') + '</div>' : '') +
           '<p class="hint">Optional — add as many verified crossings as you like, or skip.</p>';
@@ -404,7 +404,7 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.13';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.14';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)

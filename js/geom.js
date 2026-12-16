@@ -5,8 +5,11 @@
    - depth  : metres (or ft) BELOW GROUND SURFACE, positive down
    - angle  : degrees, positive = drilling DOWNWARD
               (entry angle +, exit angle - for a typical S-curve)
-   - station: distance ALONG the hole from the entry point
-              (rod n ends at station = n * rodLength)
+   - station: distance ALONG the hole from THE RIG (round 10: rod counting
+              starts at the rig — the rig string is rods 1..k, the bit sits
+              at station stringLen, and rod n ENDS at station n * rodLength)
+   - horiz  : horizontal distance from the soil ENTRY (bit plan position) —
+              what you measure on the surface for GPS, targets and map lines
    - Rod "%"     = bore completion at that rod  (station / along-hole length)
    - Depth "%"   = how far down the bore is vs the target exit depth
    ============================================================ */
@@ -180,10 +183,20 @@
     return cum;
   }
 
-  // Total length measured ALONG the curved hole.
+  // Along-hole length of the RIG STRING: rig pivot (ground) → bit (pit floor)
+  // at the effective entry angle. The 8° pit minimum keeps it finite.
+  // 0 when there is no pit (rig sits on the bit, station 0 = bit as before).
+  function stringLen(plan) {
+    var d0 = num(plan.entryDepth, 0);
+    if (d0 <= 0.001) return 0;
+    var a = Math.max(effAngles(plan).a0 * DEG, 0.01);
+    return d0 / Math.sin(a);
+  }
+
+  // Total length measured ALONG the hole, rig datum (string + curved hole).
   function alongHoleLength(plan) {
     var c = arcTable(plan);
-    return c[SAMPLES];
+    return stringLen(plan) + c[SAMPLES];
   }
 
   // Map an along-hole station back to the curve parameter t.
@@ -202,31 +215,41 @@
     return (i - 1 + frac) / SAMPLES;
   }
 
-  // Planned (design) depth at a given along-hole station.
+  // Planned (design) depth at an along-hole station (rig datum). Stations up
+  // to the end of the rig string sit on the straight string line (depth =
+  // fraction × pit depth); beyond it, follow the design curve.
   function plannedDepthAtStation(plan, station) {
+    var sl = stringLen(plan);
+    var s = num(station, 0);
+    if (s <= sl) return sl > 0 ? (s / sl) * num(plan.entryDepth, 0) : 0;
     var cum = arcTable(plan);
-    var t = stationToT(plan, cum, station);
+    var t = stationToT(plan, cum, s - sl);
     return makeDepthFn(plan)(t);
   }
 
-  // Horizontal distance (not along-hole) for a station — used to place
-  // rod / utility markers on the plan-view map.
+  // Horizontal distance FROM THE ENTRY (not along-hole) for a station — used
+  // to place rod / utility markers on the plan-view map and in the schedule's
+  // "from entry" column. Rods still inside the trough read 0.
   function stationToHorizontal(plan, station) {
+    var sl = stringLen(plan);
+    var s = num(station, 0);
+    if (s <= sl) return 0;
     var cum = arcTable(plan);
-    var t = stationToT(plan, cum, station);
+    var t = stationToT(plan, cum, s - sl);
     return t * num(plan.horizontalLength, 0);
   }
 
-  // Sampled planned profile for drawing.
+  // Sampled planned profile for drawing. Stations are rig-datum: the string
+  // leg (rig → bit) then the design curve, matching the drawn axis.
   function plannedProfile(plan, samples) {
     samples = samples || 160;
     var f = makeDepthFn(plan);
-    var L = num(plan.horizontalLength, 0);
+    var sl = stringLen(plan);
     var cum = arcTable(plan);
     var total = cum[SAMPLES];
     var out = [];
     for (var i = 0; i <= samples; i++) {
-      var station = (i / samples) * total;
+      var station = sl + (i / samples) * total;
       out.push({ station: station, depth: f(i / samples) });
     }
     return out;
@@ -234,9 +257,10 @@
 
   /* ---------- actual (logged) path ---------- */
 
-  // Entry point + every logged rod, as {station, depth, rod}.
+  // Rig datum origin (bit at the pit floor, station = string length) + every
+  // logged rod (station = n × rodLength from the RIG), as {station, depth, rod}.
   function actualProfile(bore) {
-    var pts = [{ station: 0, depth: num(bore.plan.entryDepth, 0), rod: 0 }];   // bit at the pit floor
+    var pts = [{ station: stringLen(bore.plan), depth: num(bore.plan.entryDepth, 0), rod: 0 }];   // bit at the pit floor
     var rl = rodLength(bore);
     (bore.rods || []).forEach(function (r) {
       pts.push({ station: r.n * rl, depth: num(r.depth, 0), rod: r.n });
@@ -250,7 +274,8 @@
   function boreDepthAtStation(bore, station) {
     var pts = actualProfile(bore);
     if (pts.length < 2) return plannedDepthAtStation(bore.plan, station);
-    if (station <= pts[0].station) return pts[0].depth;
+    // before the bit (in the trough) the string line owns the depth
+    if (station <= pts[0].station) return plannedDepthAtStation(bore.plan, station);
     // beyond the drill head the un-drilled ground follows the design curve
     if (station >= pts[pts.length - 1].station) {
       var last = pts[pts.length - 1];
@@ -289,8 +314,8 @@
       (bore.rods || []).reduce(function (m, r) { return Math.max(m, r.n); }, 0)
     );
     var rows = [];
-    var prevDepth = num(bore.plan.entryDepth, 0);   // rod 1 starts at the pit floor
-    var prevPlanned = prevDepth;
+    var prevDepth = 0;                  // RIG DATUM: rod 1 starts at the rig, ground level
+    var prevPlanned = 0;
     var target = Math.abs(num(bore.plan.exitDepth, 0)) || 1;
     var maxBend = num(bore.plan.maxRodBend, 0);
     // The rig, the string and rod 1 are ONE rigid assembly at the entry angle:
@@ -360,7 +385,12 @@
     var plan = bore.plan || {};
     var rl = rodLength(bore);
     var L = num(plan.horizontalLength, 0);
-    var n = Math.max(1, Math.ceil(L / rl));
+    // Rig datum: the rig string occupies the first kFull rod slots (the bit
+    // sits at stringLen along the hole); the bend band runs over the
+    // STEERABLE slots — the rods after the string.
+    var sl = stringLen(plan);
+    var kFull = Math.floor(sl / rl + 1e-9);
+    var n = Math.max(1, Math.ceil(alongHoleLength(plan) / rl) - kFull);
     var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
@@ -375,6 +405,7 @@
       recAngle: ea.recAngle,
       feasible: true,
       recLift: ea.recLift, userLift: false,
+      stringRods: kFull, totalRods: kFull + n,
       userSet: false, userAngle: null, userOk: null, userReason: '',
       projected: d1, reason: ''
     };
@@ -501,14 +532,15 @@
     return f * num(bore.plan.horizontalLength, 0);
   }
 
-  // Inverse of stationToHorizontal: along-hole station for a horizontal run.
+  // Inverse of stationToHorizontal: along-hole station (RIG datum — includes
+  // the rig string) for a horizontal distance measured from the soil entry.
   // Uses the cumulative arc table at the same curve fraction so the
   // horizontal↔along-hole round trip is exact (targets land on their rod).
   function stationFromHorizontal(plan, horiz) {
     var L = num(plan.horizontalLength, 0);
     if (L <= 0) return 0;
     var t = Math.max(0, Math.min(num(horiz, 0) / L, 1));
-    return arcTable(plan)[Math.round(t * SAMPLES)];
+    return stringLen(plan) + arcTable(plan)[Math.round(t * SAMPLES)];
   }
 
   // Along-hole station of a GPS point (auto-measured distance from entry).
@@ -641,6 +673,7 @@
     makeDepthFn: makeDepthFn,
     effAngles: effAngles,
     entryPitch: entryPitch,
+    stringLen: stringLen,
     alongHoleLength: alongHoleLength,
     plannedDepthAtStation: plannedDepthAtStation,
     plannedProfile: plannedProfile,

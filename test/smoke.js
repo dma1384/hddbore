@@ -313,15 +313,16 @@ ok('prelim shows rig row + pitch column + straight rod-1 penetration', () => {
   if (!tbl) throw new Error('no schedule table');
   if (tbl.querySelector('thead').textContent.indexOf('Pitch') < 0) throw new Error('no pitch column');
   if (!tbl.querySelector('.row-rig')) throw new Error('no rig reference row');
-  // rod 1 must penetrate a STRAIGHT ramp at the effective entry angle — the
-  // pumped rod travels rodLength along the string angle (regression: the old
-  // half-scale Hermite tangent, then the clamp that flattened symmetric bores)
+  // rod 1 must penetrate a STRAIGHT ramp at the effective entry angle —
+  // RIG DATUM: it starts at the rig and travels rodLength along the string
+  // angle (regression: the old half-scale Hermite tangent, then the clamp
+  // that flattened symmetric bores)
   b.plan.entryAngle = 5;
   const effPen = G.effAngles(b.plan).a0;    // the pit lifts a 5° aim to the 8° minimum
   if (Math.abs(effPen - 8) > 1e-9) throw new Error('pit minimum should lift a 5° aim to 8°, got ' + effPen);
   const r1 = G.computeRods(b)[0];
   const straight = Math.sin(effPen * Math.PI / 180) * G.rodLength(b);
-  const pen = r1.planned - G.num(b.plan.entryDepth, 0);
+  const pen = r1.planned;                    // depth below ground at rod 1's end (rig at 0)
   if (!(pen > straight * 0.95)) throw new Error('rod-1 penetration ' + pen + ' too short vs straight ' + straight);
   b.plan.entryAngle = 0;
 });
@@ -533,6 +534,31 @@ ok('entry pit enforces the 8° collinear string (kink fix)', () => {
   if (!(sp.recAngle >= 8 - 1e-9 && sp.recLift)) throw new Error('startPlan rec must carry the pit minimum');
 });
 
+ok('rod stations are rig-datum: rod 1 ends one rod length FROM THE RIG', () => {
+  // the user's field rule: "starting from the rig the rods are every 10 ft —
+  // the 1st rod starts 10 after the rig" — the rig string IS rods 1..k
+  const plan = { rodLength: 10, horizontalLength: 67, entryDepth: 4, exitDepth: 4, entryAngle: 0, exitAngle: null, maxRodBend: 8 };
+  const sl = G.stringLen(plan);                           // 8° pit minimum → 4/sin(8°) ≈ 28.6
+  if (!(sl > 28 && sl < 29)) throw new Error('rig string length wrong: ' + sl);
+  const sin8 = Math.sin(8 * Math.PI / 180);
+  if (Math.abs(G.plannedDepthAtStation(plan, 10) - 10 * sin8) > 1e-6) throw new Error('rod 1 (10 from rig) is not on the string line');
+  if (Math.abs(G.plannedDepthAtStation(plan, sl) - 4) > 1e-6) throw new Error('bit depth wrong at the end of the string');
+  if (!(G.alongHoleLength(plan) > sl + 67)) throw new Error('total hole length must include the rig string');
+  const prog = G.progress({ units: 'ft', plan: plan, rods: [] });
+  if (prog.plannedRods !== Math.ceil(G.alongHoleLength(plan) / 10)) throw new Error('planned rod count must start at the rig');
+  const sp = G.startPlan({ units: 'ft', plan: plan });
+  if (!(sp.stringRods === Math.floor(sl / 10) && sp.totalRods > sp.stringRods)) throw new Error('string/total rod split wrong');
+  // first prelim ring on the profile sits exactly one rod length from the rig
+  const b = HB.store.getBore(bore.id);
+  HB.renderBore(b, { tab: 'plan' });
+  const svg = w.document.querySelector('#plan-profile svg');
+  const ring1 = svg.querySelector('.rod-prelim');
+  if (!ring1 || ring1.getAttribute('data-rod') !== '1') throw new Error('first prelim ring missing');
+  const tot = G.alongHoleLength(b.plan);
+  const cxWant = 46 + (G.rodLength(b) / tot) * (760 - 46 - 18);
+  if (Math.abs(parseFloat(ring1.getAttribute('cx')) - cxWant) > 0.6) throw new Error('ring 1 not one rod from the rig: ' + ring1.getAttribute('cx') + ' vs ' + cxWant.toFixed(1));
+});
+
 ok('design curve starts at the rig (point 0)', () => {
   const b = HB.store.getBore(bore.id);
   HB.renderBore(b, { tab: 'plan' });
@@ -602,10 +628,11 @@ ok('utility GPS auto-measures station from entry', () => {
   const mid = { lat: (e.lat + x.lat) / 2, lng: (e.lng + x.lng) / 2 };
   const half = G.stationFromLatLng(b, mid);
   const total = G.alongHoleLength(b.plan);
-  if (half == null || Math.abs(half - total / 2) > total * 0.02) {
+  const sl2 = G.stringLen(b.plan);                       // rig datum: string first
+  if (half == null || Math.abs(half - (sl2 + (total - sl2) / 2)) > total * 0.02) {
     throw new Error('midpoint station ' + half + ' not ~half of ' + total);
   }
-  if (G.stationFromLatLng(b, e) !== 0) throw new Error('entry should map to station 0');
+  if (Math.abs(G.stationFromLatLng(b, e) - sl2) > 1e-6) throw new Error('entry should map to the bit (end of the rig string)');
   // UI: adding a utility with GPS pins its station automatically
   HB.renderBore(b, { tab: 'utilities' });
   const before = b.utilities.length;

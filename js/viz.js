@@ -50,22 +50,16 @@
     maxD *= 1.18;
     if (maxD <= 0) maxD = 1;
 
-    // POINT 0 = THE RIG. The rig, string and rod 1 are one straight line: the
-    // margin IS the true setback (pit ÷ tan aim), so the station axis starts
-    // at the rig, the bit sits at its true station, and string + rod 1 are
-    // genuinely collinear on screen. The 8° pit-string minimum in geom.js
-    // keeps that setback finite whenever a pit exists — the rig→bit leg can
-    // no longer kink at the bit. No pit → setback 0 → rig and bit coincide.
+    // RIG DATUM (round 10): station 0 = the rig at ground. The rig string is
+    // the first rods (rod 1 ENDS one rod length from the rig), the bit sits
+    // at station stringLen, and the axis reads along-hole distance from the
+    // rig — "every 10 ft from the rig" matches the rod counter.
     var ea = G.effAngles(plan);
     var ra = ea.a0 * Math.PI / 180;
-    var rigM = 0;
-    if (G.num(plan.entryDepth, 0) > 0.001) {
-      var sbTrue = G.num(plan.entryDepth, 0) / Math.tan(Math.max(ra, 0.01));
-      rigM = isFinite(sbTrue) && sbTrue > 0 ? sbTrue : G.rodLength(bore);
-    }
-    var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
+    var sl = G.stringLen(plan);
+    var X = function (station) { return padL + (station / total) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
-    var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
+    var invX = function (px) { return ((px - padL) / plotW) * total; };
 
     // ---- zoomable profile ----
     // view state persists on the host across re-renders (resize, rod highlight)
@@ -101,12 +95,12 @@
       svg.push('<line x1="' + padL + '" y1="' + y + '" x2="' + (padL + plotW) + '" y2="' + y + '" class="grid"/>');
       svg.push('<text x="' + (padL - 7) + '" y="' + (y + 3.5) + '" class="ax" text-anchor="end">' + G.num(d, dStep < 1 ? 1 : 0) + '</text>');
     }
-    // station gridlines + labels — station 0 = the RIG (point 0), so labels
-    // read distance from the rig; the bit sits at its setback
-    var span = total + rigM;
+    // station gridlines + labels — station 0 = the RIG (point 0), labels read
+    // along-hole distance from the rig; the bit sits at station stringLen
+    var span = total;
     var sStep = niceStep(span, 6);
     for (var s = 0; s <= span + 0.0001; s += sStep) {
-      var x = X(s - rigM);
+      var x = X(s);
       svg.push('<line x1="' + x + '" y1="' + padT + '" x2="' + x + '" y2="' + (padT + plotH) + '" class="grid"/>');
       svg.push('<text x="' + x + '" y="' + (padT + plotH + 16) + '" class="ax" text-anchor="middle">' + G.num(s, sStep < 1 ? 1 : 0) + '</text>');
     }
@@ -121,11 +115,11 @@
     svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
 
     // ---- planned (design) curve — starts AT THE RIG (point 0) ----
-    // One continuous path: straight at the entry angle from the rig (ground)
-    // down to the pit floor (that's the string + rod 1), then the design
-    // curve eases to the exit. The curvature proper begins at the bit.
+    // One continuous path: straight along the rig string (rig → bit at the
+    // pit floor — those are the first rods), then the design curve to the
+    // exit. Prelim rings sit every rod length FROM THE RIG.
     var prof = G.plannedProfile(plan, 140);
-    var plannedPts = [X(-rigM).toFixed(1) + ',' + Y(0).toFixed(1)]
+    var plannedPts = [X(0).toFixed(1) + ',' + Y(0).toFixed(1)]
       .concat(prof.map(function (p) { return X(p.station).toFixed(1) + ',' + Y(p.depth).toFixed(1); }))
       .join(' ');
     svg.push('<polyline points="' + plannedPts + '" class="planned"/>');
@@ -193,23 +187,23 @@
       svg.push('<circle cx="' + rx + '" cy="' + ry + '" r="' + (sel ? 5 : 3.6) + '" class="rod-dot" data-rod="' + r.n + '"><title>Rod ' + r.n + ' \u00B7 ' + HB.fmt.len(r.n * G.rodLength(bore), u, 1) + ' \u00B7 depth ' + HB.fmt.len(r.depth, u, 2) + '</title></circle>');
     });
 
-    // entry pit (dug void), rig at ground level, bit at the pit floor
-    var ex = X(0), ey = Y(0);   // rig sits at ground level
+    // entry pit (dug void) at the bit, rig at ground level at station 0
+    var ex = X(sl), ey = Y(0);        // bit sits at station stringLen
     var ed = G.num(plan.entryDepth, 0);
     var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2);
-    svg.push('<rect x="' + X(0) + '" y="' + Y(0) + '" width="' + (X(pitW) - X(0)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
+    svg.push('<rect x="' + X(sl) + '" y="' + Y(0) + '" width="' + (X(sl + pitW) - X(sl)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
     // label right of the pit at ground level — below the pit floor is where the
     // rod-1 tangent, its label and prelim ring 1 all live (collision zone)
-    svg.push('<text x="' + (X(pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
+    svg.push('<text x="' + (X(sl + pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     // Rig + rod 1: one assembly at the entry angle. The design curve above
     // now STARTS at the rig, so the straight rig→bit leg is part of it — no
     // separate string line. The ONE angle rides the rod-1 label.
-    var tanA = Math.tan(ra);
+    var tanA = Math.sin(ra);   // depth gain per ALONG-HOLE unit at the entry angle
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
-    var pivotX = X(-rigM);
+    var pivotX = X(0);
     // rig 0 sits ON the ground line: box bottom at depth 0, tick through it
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + (Y(0) - 5).toFixed(1) + '" x2="' + pivotX.toFixed(1) + '" y2="' + (Y(0) + 5).toFixed(1) + '" class="grid"/>');
     svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 10) + '" width="18" height="10" rx="2" class="rig-box"/>');
