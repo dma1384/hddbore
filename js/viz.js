@@ -60,7 +60,11 @@
     var ea = G.effAngles(plan);
     var ra = ea.a0 * Math.PI / 180;
     var sbTrue = ra > 0.002 ? G.num(plan.entryDepth, 0) / Math.tan(ra) : Infinity;
-    var rigM = Math.max(0, Math.min(sbTrue, Math.max(1.5 * G.rodLength(bore), total * 0.06)));
+    // the margin is ~one rod spacing so the entry cluster keeps an even rhythm
+    // (rig → margin → pit → rod 1 → prelim rings); the true setback lives in
+    // the banner/PDF. Steep aims whose true setback fits still draw collinear.
+    var rigCap = Math.max(Math.min(G.rodLength(bore), total * 0.15), total * 0.02);
+    var rigM = Math.max(0, Math.min(sbTrue, rigCap));
     var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
@@ -189,7 +193,9 @@
     var ed = G.num(plan.entryDepth, 0);
     var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2);
     svg.push('<rect x="' + X(0) + '" y="' + Y(0) + '" width="' + (X(pitW) - X(0)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
-    svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
+    // label right of the pit at ground level — below the pit floor is where the
+    // rod-1 tangent, its label and prelim ring 1 all live (collision zone)
+    svg.push('<text x="' + (X(pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     // Rig + string + rod 1: one assembly at the entry angle. The string is a

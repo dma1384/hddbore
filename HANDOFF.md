@@ -133,10 +133,11 @@ steering ("adjust") happens from rod 2 on within max rod bend. Baked in:
 `plan.rigSetback` is **gone** (was a visual knob, default 1) — the
 true setback is derived (pit depth ÷ tan(entry angle)) and reported in the
 prelim banner + PDF; the profile stays **bore-centric** — the pivot gets only
-a small visual margin (laying out the true setback rescaled the plot and
-squashed the curve for shallow aims — caught in field-test round 8, fixed
-before release); label is `rig 0 @ ground`, the ONE angle rides the rod-1
-label (never a separate "string angle"); `G.entryPitch` returns the single assembly angle + setback (the
+a small visual margin (= ~one rod spacing, so the entry cluster keeps an even
+rhythm — margin/pit/rod-1/rings all step by one rod; laying out the true
+setback rescaled the plot and squashed the curve, and a wide margin made the
+string dominate — both caught in field-test round 8); label is `rig 0 @ ground`, the ONE angle
+rides the rod-1 label (never a separate "string angle"); `G.entryPitch` returns the single assembly angle + setback (the
 string/rod split is retired); `G.startPlan` models steering as a reachable
 depth **band**: rod 1 fixed at the aim, rods 2..n each with grade within ±cap
 AND change ≤ cap per rod (greedy extremes; reason `kink` = the next rod can't
