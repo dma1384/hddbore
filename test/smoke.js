@@ -456,6 +456,15 @@ ok('auto-avoid reroutes clashing utilities, never proximity-only ones', () => {
   }
 });
 
+ok('entry pitch includes the rig string segment', () => {
+  const plan = { rodLength: 10, rigSetback: 1, entryDepth: 4, entryAngle: 0, exitDepth: 8, horizontalLength: 100 };
+  const ep = G.entryPitch(plan);
+  // rig(0,0) → rod-1 end (run 1+10, drop 4): atan2(4,11)
+  if (Math.abs(ep.deg - Math.atan2(4, 11) * 180 / Math.PI) > 0.01) throw new Error('composite pitch wrong: ' + ep.deg);
+  if (Math.abs(ep.stringDeg - Math.atan2(4, 1) * 180 / Math.PI) > 0.01) throw new Error('string angle wrong: ' + ep.stringDeg);
+  if (!(ep.pct > 0)) throw new Error('pitch pct bad');
+});
+
 ok('rod navigation switches between rods', () => {
   HB.renderBore(bore, { tab: 'log' });
   const d = w.document;

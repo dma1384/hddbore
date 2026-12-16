@@ -509,6 +509,10 @@
         autos.map(function (t) { return HB.esc(t.name); }).join(', ') +
         ' \u2014 edit the utility (cover/depth/side) or delete the auto target to change them.</div>';
     }
+    var ep = G.entryPitch(b.plan);
+    check += '<div class="hint" style="margin:6px 0 0">Entry pitch incl. rig string: <b>' + HB.fmt.pct(ep.pct, 1) + '</b> (' +
+      HB.fmt.num(ep.deg, 1) + '\u00B0) \u2014 string segment ' + HB.fmt.num(ep.stringDeg, 0) +
+      '\u00B0 (rig 0 \u2192 bit), underground rod 1 ' + HB.fmt.pct(G.startPlan(b).recGrade, 1) + '.</div>';
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
@@ -1498,6 +1502,7 @@
         kv('Max rod bend', b.plan.maxRodBend ? HB.fmt.pct(b.plan.maxRodBend, 1) : '\u2014') +
         kv('Product', HB.esc(b.plan.product || '\u2014')) +
         kv('811 / One Call ticket', HB.esc(b.ticket || '\u2014')) +
+        kv('Entry pitch incl. rig string', HB.fmt.pct(G.entryPitch(b.plan).pct, 1) + ' (' + HB.fmt.num(G.entryPitch(b.plan).deg, 1) + '\u00B0)') +
         (b.plan.targets || []).map(function (tg) {
           var st = G.stationFromHorizontal(b.plan, tg.horiz);
           return kv('Target: ' + HB.esc(tg.name), HB.fmt.len(tg.horiz, u, 1) + ' \u00B7 req ' + HB.fmt.len(tg.depth, u, 2) +

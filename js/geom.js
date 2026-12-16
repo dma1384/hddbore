@@ -522,6 +522,22 @@
     return changed;
   }
 
+  // Entry pitch INCLUDING the rig string: the straight line rig(0,0) → bit
+  // (setback, pit depth) → rod-1 end. The string segment (atan(pit/setback))
+  // is part of what the crew means by "entry pitch", so report it separately
+  // from the underground rod angle the locator reads.
+  function entryPitch(plan) {
+    var a = effAngles(plan).a0 * DEG;
+    var rl = num(plan.rodLength, 0);
+    var run = num(plan.rigSetback, 1) + rl * Math.cos(a);
+    var drop = num(plan.entryDepth, 0) + rl * Math.sin(a);
+    return {
+      deg: Math.atan2(drop, run) / DEG,
+      pct: run > 0 ? (drop / run) * 100 : 0,
+      stringDeg: num(plan.rigSetback, 1) > 0.001 ? Math.atan(num(plan.entryDepth, 0) / num(plan.rigSetback, 1)) / DEG : 90
+    };
+  }
+
   /* ---------- misc ---------- */
 
   function num(v, d) {
@@ -532,6 +548,7 @@
   var G = {
     makeDepthFn: makeDepthFn,
     effAngles: effAngles,
+    entryPitch: entryPitch,
     alongHoleLength: alongHoleLength,
     plannedDepthAtStation: plannedDepthAtStation,
     plannedProfile: plannedProfile,
