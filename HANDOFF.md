@@ -14,7 +14,7 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `a39dc06` (working tree clean, 55/55 smoke checks green).
+**State:** committed at `2ab13ce` (working tree clean, 55/55 smoke checks green).
 Build stamp **2026.12.15.13**, service worker **v14**, standalone rebuilt (433 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
