@@ -153,15 +153,17 @@ the rule + bend cap infeasible (demo used to flag `kink`). **The profile
 datum is THE RIG = point 0** — the margin IS the setback, the station axis starts at
 the rig ("station from rig →"), the bit sits at its setback station, string +
 rod 1 collinear on screen; `G.entryPitch` gains `stringLen`; label `rig 0 @
-ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a reachable
-depth **band**: rod 1 fixed at the aim, rods 2..n each with grade within ±cap
-AND change ≤ cap per rod (greedy extremes; reason `kink` = the next rod can't
-be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, and
-`userReason` + user-specific `projected` for the fail text); `computeRods`
-`bendPct` = angle **change** vs the previous rod (rod 1 vs the rig aim),
-`bendOk` covers grade + change, **rod 1 exempt** (follows the rig); the prelim's
-design kink check matches. Banner/PDF wording: "Aim the rig at …", "rig +
-string + rod 1 = one assembly". Build stamp 2026.12.15.10, SW v11, standalone
+ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a reachable depth **band** under the
+**change-rate** model (user-corrected, round 8): the entry is FREE (rod 1 =
+the rig aim — 25/35/45% grades allowed; the cap does not limit the entry) and
+rods 2..n **change grade by ≤ cap per rod** — a steeper entry simply takes
+more rods to straighten (NO absolute grade cap — max rod bend is a change
+rate, not a hole-angle limit); reasons `shallow`/`steep`/`rigshift` (`kink`
+retired), plus `userReason` + user-specific `projected` for the fail text);
+`computeRods` `bendPct` = angle **change** vs the previous rod (rod 1 vs the
+rig aim), `bendOk` = change ≤ cap, **rod 1 exempt** (follows the rig); the
+prelim's design check flags rods changing angle by more than the cap per rod. Banner/PDF wording: "Aim the rig at …", "rig +
+string + rod 1 = one assembly". Build stamp 2026.12.15.11, SW v12, standalone
 rebuilt.
 
 **Agreed pending work (their "#1 and #2"):**

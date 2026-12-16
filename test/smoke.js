@@ -245,21 +245,26 @@ ok('entry-angle feasibility maths', () => {
   const b = HB.store.getBore(bore.id);
   const sp = G.startPlan(b);
   const d0 = G.num(b.plan.entryDepth, 0), d1 = G.num(b.plan.exitDepth, 0);
-  const L = G.num(b.plan.horizontalLength, 0), cap = G.num(b.plan.maxRodBend, 0);
+  const L = G.num(b.plan.horizontalLength, 0);
   const minG = (d0 / (2 * G.rodLength(b))) * 100;      // max rig shift = 2 rods
-  const wantG = Math.max(Math.max(-cap, Math.min(cap, ((d1 - d0) / L) * 100)), minG);
+  const wantG = Math.max(((d1 - d0) / L) * 100, minG); // entry is free; rig shift clamps up
   if (!sp.feasible) throw new Error('demo bore should be feasible: ' + JSON.stringify(sp));
   if (Math.abs(sp.recGrade - wantG) > 1e-9) throw new Error('rec grade ' + sp.recGrade + ' != ' + wantG);
   if (Math.abs(sp.recAngle - Math.atan(wantG / 100) / G.DEG) > 1e-9) throw new Error('rec angle mismatch');
-  b.plan.entryAngle = 45;                       // rig aim way off — can't steer back within the cap
-  if (G.startPlan(b).userOk !== false) throw new Error('45° entry should be impossible');
+  // the bend cap is a CHANGE RATE on the rods — a steep entry is allowed,
+  // it just takes more rods to straighten out
+  b.plan.entryAngle = 45;
+  if (G.startPlan(b).userOk !== true) throw new Error('45° entry should be steerable (more rods to straighten)');
   b.plan.entryAngle = +sp.recAngle.toFixed(2);  // the recommended aim must land
   if (G.startPlan(b).userOk !== true) throw new Error('recommended aim should be feasible');
   b.plan.entryAngle = 0;
   const keep = b.plan.maxRodBend;
-  b.plan.maxRodBend = 0.5;                      // cap too tight for the geometry
-  if (G.startPlan(b).feasible !== false) throw new Error('tiny bend cap should be impossible');
+  b.plan.maxRodBend = 0.5;                      // gentle change rate — still reaches a dropping exit
+  if (G.startPlan(b).feasible !== true) throw new Error('tiny change-rate cap should still be feasible');
   b.plan.maxRodBend = keep;
+  // ...but a steep entry in a SHORT hole can't straighten in time
+  const shortB = { units: 'ft', plan: { rodLength: 3, horizontalLength: 6, entryDepth: 1, exitDepth: 1, entryAngle: 45, exitAngle: -45, maxRodBend: 10 } };
+  if (G.startPlan(shortB).userOk !== false) throw new Error('45° entry in a 2-rod hole cannot climb back');
 });
 
 ok('utility crossing auto-calculates the bore depth', () => {

@@ -1235,7 +1235,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var L = num(plan.horizontalLength, 0);
     var cap = num(plan.maxRodBend, 0);
     var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
-    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avg)) : avg;
+    var recG = avg;    // the entry is FREE — the bend cap is a rod-to-rod change
+                       // rate, not a limit on the entry angle (a steep entry just
+                       // takes more rods to straighten)
     // MAX RIG SHIFT = 2 rods: the rig (point 0) never sits more than 2·rodLength
     // from the bit — setback = pit ÷ tan angle, so that sets the shallowest
     // legal entry grade for this pit (same clamp as in startPlan).
@@ -1448,8 +1450,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var maxBend = num(bore.plan.maxRodBend, 0);
     // The rig, the string and rod 1 are ONE rigid assembly at the entry angle:
     // rod 1 follows the rig and is exempt from the bend limit. From rod 2 on
-    // the bend actuator steers — each rod's grade must stay within the cap and
-    // change by no more than the cap from the previous rod.
+    // the bend actuator steers — each rod may CHANGE grade by no more than the
+    // cap from the previous one (a change rate, not an absolute angle limit).
     var rigG = Math.tan(effAngles(bore.plan).a0 * DEG) * 100;
     var prevGrade = null;
     for (var n = 1; n <= maxN; n++) {
@@ -1471,8 +1473,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         grade: grade,
         planGrade: (planned - prevPlanned) / rl * 100,
         bendPct: bend,
-        bendOk: (maxBend > 0 && n > 1 && grade != null && bend != null)
-          ? (Math.abs(grade) <= maxBend + 1e-9 && bend <= maxBend + 1e-9) : true,
+        bendOk: (maxBend > 0 && n > 1 && bend != null) ? (bend <= maxBend + 1e-9) : true,
         borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
         depthPct: (Math.abs(num(rec ? rec.depth : 0, 0)) / target) * 100,
         done: !!rec
@@ -1520,7 +1521,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
     var delta = d1 - d0;                               // depth still to gain/lose
     var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
-    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avgG)) : avgG;
+    var recG = avgG;   // the entry is FREE — the bend cap governs rod-to-rod
+                       // change, not the entry angle (steep entry = more rods
+                       // to straighten, not "impossible")
     // MAX RIG SHIFT = 2 rods ("never more"): the rig at point 0 stays within
     // 2·rodLength of the bit — setback = pit ÷ tan(angle) ≤ 2·rodLength, so the
     // shallowest legal entry grade for this pit is pit ÷ 2·rodLength.
@@ -1542,11 +1545,15 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     // all (the aim is so far off that steering back violates the bend limit).
     function band(g0) {
       if (cap <= 0) return { min: -Infinity, max: Infinity, end1: d0 + (rl / 100) * g0 };  // no bend limit
+      // CHANGE-RATE model: rod 1 = the rig's aim (g0, free — 25/35/45% grades
+      // allowed); every later rod may change grade by at most cap from the
+      // previous one, so a steeper entry simply takes more rods to straighten.
+      // NO absolute grade cap — max rod bend is a change rate, not a hole-angle
+      // limit.
       var lo = g0, hi = g0, sumLo = 0, sumHi = 0, k;
       for (k = 2; k <= n; k++) {
-        hi = Math.min(cap, hi + cap);
-        lo = Math.max(-cap, lo - cap);
-        if (lo > hi) return null;
+        hi += cap;
+        lo -= cap;
         sumLo += lo; sumHi += hi;
       }
       return {
@@ -1563,7 +1570,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         return { ok: false, reason: 'rigshift', projected: d0 + (rl / 100) * g0 };
       }
       var bd = band(g0);
-      if (!bd) return { ok: false, reason: 'kink', projected: d0 + (rl / 100) * g0 };
       if (d1 > bd.max + 1e-9) return { ok: false, reason: 'shallow', projected: bd.max };
       if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };
       return { ok: true, reason: '', projected: d1 };
@@ -2241,7 +2247,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.10';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.11';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -3542,14 +3548,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var prevPG = rigG2;
     var overRods = [];
     rowsAll.forEach(function (r) {
-      if (maxBend2 > 0 && r.n > 1 && r.planGrade != null &&
-          (Math.abs(r.planGrade) > maxBend2 + 1e-9 || Math.abs(r.planGrade - prevPG) > maxBend2 + 1e-9)) overRods.push(r);
+      if (maxBend2 > 0 && r.n > 1 && r.planGrade != null && Math.abs(r.planGrade - prevPG) > maxBend2 + 1e-9) overRods.push(r);
       if (r.planGrade != null) prevPG = r.planGrade;
     });
     if (overRods.length) {
       check += '<div class="bend-warn">\u26A0 Rod' + (overRods.length === 1 ? '' : 's') + ' ' +
-        overRods.map(function (r) { return r.n; }).join(', ') + ' exceed max rod bend (' + HB.fmt.pct(maxBend2, 1) +
-        ' \u2014 grade or change vs the previous rod) on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
+        overRods.map(function (r) { return r.n; }).join(', ') + ' change angle by more than the max rod bend (' + HB.fmt.pct(maxBend2, 1) +
+        ' per rod) on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
     }
     var proxHits = (b.utilities || []).map(function (ut) { return { ut: ut, pr: G.utilityProximity(b, ut) }; })
       .filter(function (x) { return x.pr && x.pr.hit; });
@@ -3596,9 +3601,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       if (!isFinite(need)) return 'is level or upward \u2014 the string must angle down to reach the pit floor, and the rig can only shift 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Set a downward entry angle \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0, or plan without a pit.';
       return 'is too shallow for the rig \u2014 it would need to sit ~' + HB.fmt.len(need, b.units, 0) + ' back, but the max rig shift is 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Steepen the entry to \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0 or reduce the pit depth.';
     }
-    if (reason === 'kink') return 'cannot be steered back \u2014 the next rod would have to change angle by more than the max rod bend of ' + capTxt + ' (rod 1 ends at ' + HB.fmt.len(sp.projected, b.units, 1) + ', the exit pit needs ' + tgt + ').';
     if (reason === 'shallow') return 'is too shallow \u2014 steering within the max rod bend of ' + capTxt + ' only reaches ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit.';
-    return 'is too steep \u2014 the hole cannot climb back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
+    return 'is too steep \u2014 the hole cannot straighten back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' per rod (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
@@ -3854,7 +3858,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var over = logged.filter(function (r) { return r.bendOk === false; });
     var bannerHtml = (maxBend > 0 && over.length)
       ? '<div class="bend-warn">\u26A0 ' + over.length + ' rod' + (over.length > 1 ? 's' : '') +
-        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + ' \u2014 grade or change vs previous rod): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
+        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + ' change per rod): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
       : (maxBend > 0 ? '<div class="bend-ok">Max rod bend ' + HB.fmt.pct(maxBend, 1) + ' — all rods within limit (rod 1 follows the rig)</div>' : '');
 
     var html = bannerHtml + '<table class="rod-table"><thead><tr>' +

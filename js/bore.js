@@ -494,14 +494,13 @@
     var prevPG = rigG2;
     var overRods = [];
     rowsAll.forEach(function (r) {
-      if (maxBend2 > 0 && r.n > 1 && r.planGrade != null &&
-          (Math.abs(r.planGrade) > maxBend2 + 1e-9 || Math.abs(r.planGrade - prevPG) > maxBend2 + 1e-9)) overRods.push(r);
+      if (maxBend2 > 0 && r.n > 1 && r.planGrade != null && Math.abs(r.planGrade - prevPG) > maxBend2 + 1e-9) overRods.push(r);
       if (r.planGrade != null) prevPG = r.planGrade;
     });
     if (overRods.length) {
       check += '<div class="bend-warn">\u26A0 Rod' + (overRods.length === 1 ? '' : 's') + ' ' +
-        overRods.map(function (r) { return r.n; }).join(', ') + ' exceed max rod bend (' + HB.fmt.pct(maxBend2, 1) +
-        ' \u2014 grade or change vs the previous rod) on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
+        overRods.map(function (r) { return r.n; }).join(', ') + ' change angle by more than the max rod bend (' + HB.fmt.pct(maxBend2, 1) +
+        ' per rod) on the design through your crossing targets \u2014 ease the required depths, move the target, or accept the flag in the Rod Log.</div>';
     }
     var proxHits = (b.utilities || []).map(function (ut) { return { ut: ut, pr: G.utilityProximity(b, ut) }; })
       .filter(function (x) { return x.pr && x.pr.hit; });
@@ -548,9 +547,8 @@
       if (!isFinite(need)) return 'is level or upward \u2014 the string must angle down to reach the pit floor, and the rig can only shift 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Set a downward entry angle \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0, or plan without a pit.';
       return 'is too shallow for the rig \u2014 it would need to sit ~' + HB.fmt.len(need, b.units, 0) + ' back, but the max rig shift is 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Steepen the entry to \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0 or reduce the pit depth.';
     }
-    if (reason === 'kink') return 'cannot be steered back \u2014 the next rod would have to change angle by more than the max rod bend of ' + capTxt + ' (rod 1 ends at ' + HB.fmt.len(sp.projected, b.units, 1) + ', the exit pit needs ' + tgt + ').';
     if (reason === 'shallow') return 'is too shallow \u2014 steering within the max rod bend of ' + capTxt + ' only reaches ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit.';
-    return 'is too steep \u2014 the hole cannot climb back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
+    return 'is too steep \u2014 the hole cannot straighten back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' per rod (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
   }
 
   // Auto-measure every GPS-pinned utility's station from the entry point.
@@ -806,7 +804,7 @@
     var over = logged.filter(function (r) { return r.bendOk === false; });
     var bannerHtml = (maxBend > 0 && over.length)
       ? '<div class="bend-warn">\u26A0 ' + over.length + ' rod' + (over.length > 1 ? 's' : '') +
-        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + ' \u2014 grade or change vs previous rod): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
+        ' over the max rod bend (' + HB.fmt.pct(maxBend, 1) + ' change per rod): rod ' + over.map(function (r) { return r.n; }).join(', ') + '</div>'
       : (maxBend > 0 ? '<div class="bend-ok">Max rod bend ' + HB.fmt.pct(maxBend, 1) + ' — all rods within limit (rod 1 follows the rig)</div>' : '');
 
     var html = bannerHtml + '<table class="rod-table"><thead><tr>' +

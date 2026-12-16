@@ -27,7 +27,9 @@
     var L = num(plan.horizontalLength, 0);
     var cap = num(plan.maxRodBend, 0);
     var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
-    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avg)) : avg;
+    var recG = avg;    // the entry is FREE — the bend cap is a rod-to-rod change
+                       // rate, not a limit on the entry angle (a steep entry just
+                       // takes more rods to straighten)
     // MAX RIG SHIFT = 2 rods: the rig (point 0) never sits more than 2·rodLength
     // from the bit — setback = pit ÷ tan angle, so that sets the shallowest
     // legal entry grade for this pit (same clamp as in startPlan).
@@ -240,8 +242,8 @@
     var maxBend = num(bore.plan.maxRodBend, 0);
     // The rig, the string and rod 1 are ONE rigid assembly at the entry angle:
     // rod 1 follows the rig and is exempt from the bend limit. From rod 2 on
-    // the bend actuator steers — each rod's grade must stay within the cap and
-    // change by no more than the cap from the previous rod.
+    // the bend actuator steers — each rod may CHANGE grade by no more than the
+    // cap from the previous one (a change rate, not an absolute angle limit).
     var rigG = Math.tan(effAngles(bore.plan).a0 * DEG) * 100;
     var prevGrade = null;
     for (var n = 1; n <= maxN; n++) {
@@ -263,8 +265,7 @@
         grade: grade,
         planGrade: (planned - prevPlanned) / rl * 100,
         bendPct: bend,
-        bendOk: (maxBend > 0 && n > 1 && grade != null && bend != null)
-          ? (Math.abs(grade) <= maxBend + 1e-9 && bend <= maxBend + 1e-9) : true,
+        bendOk: (maxBend > 0 && n > 1 && bend != null) ? (bend <= maxBend + 1e-9) : true,
         borePct: total > 0 ? Math.min((station / total) * 100, 999) : 0,
         depthPct: (Math.abs(num(rec ? rec.depth : 0, 0)) / target) * 100,
         done: !!rec
@@ -312,7 +313,9 @@
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
     var delta = d1 - d0;                               // depth still to gain/lose
     var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
-    var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avgG)) : avgG;
+    var recG = avgG;   // the entry is FREE — the bend cap governs rod-to-rod
+                       // change, not the entry angle (steep entry = more rods
+                       // to straighten, not "impossible")
     // MAX RIG SHIFT = 2 rods ("never more"): the rig at point 0 stays within
     // 2·rodLength of the bit — setback = pit ÷ tan(angle) ≤ 2·rodLength, so the
     // shallowest legal entry grade for this pit is pit ÷ 2·rodLength.
@@ -334,11 +337,15 @@
     // all (the aim is so far off that steering back violates the bend limit).
     function band(g0) {
       if (cap <= 0) return { min: -Infinity, max: Infinity, end1: d0 + (rl / 100) * g0 };  // no bend limit
+      // CHANGE-RATE model: rod 1 = the rig's aim (g0, free — 25/35/45% grades
+      // allowed); every later rod may change grade by at most cap from the
+      // previous one, so a steeper entry simply takes more rods to straighten.
+      // NO absolute grade cap — max rod bend is a change rate, not a hole-angle
+      // limit.
       var lo = g0, hi = g0, sumLo = 0, sumHi = 0, k;
       for (k = 2; k <= n; k++) {
-        hi = Math.min(cap, hi + cap);
-        lo = Math.max(-cap, lo - cap);
-        if (lo > hi) return null;
+        hi += cap;
+        lo -= cap;
         sumLo += lo; sumHi += hi;
       }
       return {
@@ -355,7 +362,6 @@
         return { ok: false, reason: 'rigshift', projected: d0 + (rl / 100) * g0 };
       }
       var bd = band(g0);
-      if (!bd) return { ok: false, reason: 'kink', projected: d0 + (rl / 100) * g0 };
       if (d1 > bd.max + 1e-9) return { ok: false, reason: 'shallow', projected: bd.max };
       if (d1 < bd.min - 1e-9) return { ok: false, reason: 'steep', projected: bd.min };
       return { ok: true, reason: '', projected: d1 };
