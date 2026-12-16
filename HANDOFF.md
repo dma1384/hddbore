@@ -131,20 +131,20 @@ answer to "nothing changed" (stale client); bump it every release.
 **Field-test round 8 (rig + rod 1 = ONE assembly):** the user settled the
 entry-pitch question — **the rig, string and rod 1 are one rigid piece of
 equipment**: the rig's aim angle IS rod 1's underground angle (collinear), and
-steering ("adjust") happens from rod 2 on within max rod bend. Baked in:
-`plan.rigSetback` is BACK as an **INPUT** (the round-7 knob was a schematic
-visual; this is the real rig location — "the rig's location is part of the
-bend rule"): set the setback (rig = point 0) + pit depth and the string/entry
-angle is DERIVED from them (atan(pit ÷ setback)) — `effAngles` prefers it,
-`startPlan` runs the bend band from it, and the entry-angle field becomes a
-read-only derived readout; blank setback = follow the recommendation
-(`startPlan.recSetback` = where to park the rig; banner says "park it ~Y
-back"; apply-recommendation, GPS auto-plan and the wizard all set it).
-Migration `_rigDatum` backfills existing bores from their stored entry angle.
-**The profile datum is THE RIG = point 0** — the margin IS the setback, the
-station axis starts at the rig ("station from rig →"), the bit sits at its
-setback station, string + rod 1 collinear on screen; `G.entryPitch` gains
-`stringLen`; label `rig 0 @ ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a reachable
+steering ("adjust") happens from rod 2 on within max rod bend.
+The rig-location INPUT experiment was rolled back the same round ("i dont
+need rig set location — i just need the curvature to start from the rig"):
+the entry angle stays the input (blank = recommendation) and the rig location
+stays DERIVED. What settled it: **the design curve is drawn STARTING AT THE
+RIG** — one continuous polyline from point 0 (rig, ground) straight down at
+the entry angle to the pit floor (that leg = string + rod 1), then the
+S-curve to the exit; the separate rust string line is gone (the curve covers
+it), and `startPlan.recSetback` ("park it ~Y back" in the banner) tells the
+crew where to place the rig for the recommended angle. **The profile datum is
+THE RIG = point 0** — the margin IS the setback, the station axis starts at
+the rig ("station from rig →"), the bit sits at its setback station, string +
+rod 1 collinear on screen; `G.entryPitch` gains `stringLen`; label `rig 0 @
+ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a reachable
 depth **band**: rod 1 fixed at the aim, rods 2..n each with grade within ±cap
 AND change ≤ cap per rod (greedy extremes; reason `kink` = the next rod can't
 be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, and
@@ -152,7 +152,7 @@ be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, a
 `bendPct` = angle **change** vs the previous rod (rod 1 vs the rig aim),
 `bendOk` covers grade + change, **rod 1 exempt** (follows the rig); the prelim's
 design kink check matches. Banner/PDF wording: "Aim the rig at …", "rig +
-string + rod 1 = one assembly". Build stamp 2026.12.15.8, SW v9, standalone
+string + rod 1 = one assembly". Build stamp 2026.12.15.9, SW v10, standalone
 rebuilt.
 
 **Agreed pending work (their "#1 and #2"):**
@@ -291,9 +291,6 @@ bore = {
                                           //   entryDepth); exit = depth at the
                                           //   exit pit. Bore units
     entryAngle, exitAngle,                // degrees, + = drilling DOWN
-    rigSetback,                           // rig location (point 0) — INPUT: setback rig→bit;
-                                          //   null = follow rec; when set, entryAngle is
-                                          //   DERIVED = atan(entryDepth / rigSetback)
     pipeDiameter, reamerDiameter,         // INCHES  (always)
     maxRodBend,                           // % — 0 = off
     product,                              // free text

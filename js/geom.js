@@ -18,11 +18,10 @@
   /* ---------- hermite S-curve depth profile ---------- */
 
   // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
-  // Effective entry/exit angles: THE RIG LOCATION IS THE INPUT — when a rig
-  // setback is set (point 0 = rig), the string/entry angle is DERIVED from it
-  // (the line rig → pit floor). Otherwise a typed angle wins; a blank angle
-  // means "follow the recommendation" — the average grade to the exit clamped
-  // by max rod bend, mirrored at the exit.
+  // Effective entry/exit angles: typed values win; a blank angle means
+  // "follow the recommendation" — the average grade to the exit clamped by
+  // max rod bend, mirrored at the exit. The rig location is DERIVED from the
+  // angle (setback = pit ÷ tan) — point 0 = the rig on the profile.
   function effAngles(plan) {
     var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
     var L = num(plan.horizontalLength, 0);
@@ -30,10 +29,8 @@
     var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
     var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avg)) : avg;
     var recA = Math.atan(recG / 100) / DEG;
-    var sb = num(plan.rigSetback, 0);
     return {
-      a0: (sb > 0 && d0 > 0) ? Math.atan(d0 / sb) / DEG
-        : ((plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0)),
+      a0: (plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0),
       a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0)
     };
   }
@@ -346,10 +343,7 @@
     }
     var v0 = verdict(recG);
     res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
-    // The user's angle: the rig-derived string angle when a setback is set
-    // (the rig location is the input), else the typed/blank entryAngle
-    var sbU = num(plan.rigSetback, 0);
-    var ua = (sbU > 0 && num(plan.entryDepth, 0) > 0) ? Math.atan(num(plan.entryDepth, 0) / sbU) / DEG : plan.entryAngle;
+    var ua = plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
       res.userSet = true; res.userAngle = parseFloat(ua);
       var v1 = verdict(Math.tan(parseFloat(ua) * DEG) * 100);

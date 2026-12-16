@@ -119,9 +119,14 @@
     // ground line
     svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
 
-    // ---- planned (design) curve ----
+    // ---- planned (design) curve — starts AT THE RIG (point 0) ----
+    // One continuous path: straight at the entry angle from the rig (ground)
+    // down to the pit floor (that's the string + rod 1), then the design
+    // curve eases to the exit. The curvature proper begins at the bit.
     var prof = G.plannedProfile(plan, 140);
-    var plannedPts = prof.map(function (p) { return X(p.station).toFixed(1) + ',' + Y(p.depth).toFixed(1); }).join(' ');
+    var plannedPts = [X(-rigM).toFixed(1) + ',' + Y(0).toFixed(1)]
+      .concat(prof.map(function (p) { return X(p.station).toFixed(1) + ',' + Y(p.depth).toFixed(1); }))
+      .join(' ');
     svg.push('<polyline points="' + plannedPts + '" class="planned"/>');
 
     // ---- preliminary rod marks on the design curve ----
@@ -197,15 +202,13 @@
     svg.push('<text x="' + (X(pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
-    // Rig + string + rod 1: one assembly at the entry angle. The string is a
-    // schematic connector from the rig pivot to the bit; the ONE angle is
-    // carried by the rod-1 label (and the prelim banner / PDF) — never a
-    // separate "string angle".
+    // Rig + rod 1: one assembly at the entry angle. The design curve above
+    // now STARTS at the rig, so the straight rig→bit leg is part of it — no
+    // separate string line. The ONE angle rides the rod-1 label.
     var tanA = Math.tan(ra);
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
     var pivotX = X(-rigM);
-    svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
     // rig 0 sits ON the ground line: box bottom at depth 0, tick through it
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + (Y(0) - 5).toFixed(1) + '" x2="' + pivotX.toFixed(1) + '" y2="' + (Y(0) + 5).toFixed(1) + '" class="grid"/>');
     svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 10) + '" width="18" height="10" rx="2" class="rig-box"/>');

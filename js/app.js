@@ -130,16 +130,6 @@
       }
       if (!b.plan.targets) { b.plan.targets = []; changed = true; }
       if (G.syncAutoTargets(b).length) changed = true;
-      // rig datum: the rig LOCATION (setback) is now an input — backfill once
-      // from the stored entry angle so existing bores keep their geometry
-      if (!b._rigDatum) {
-        var ea0 = (b.plan.entryAngle != null && b.plan.entryAngle !== '' && G.num(b.plan.entryAngle, 0) > 0.05)
-          ? G.num(b.plan.entryAngle, 0) : null;
-        b.plan.rigSetback = (ea0 != null && G.num(b.plan.entryDepth, 0) > 0)
-          ? +(G.num(b.plan.entryDepth, 0) / Math.tan(ea0 * G.DEG)).toFixed(2) : null;
-        b._rigDatum = true;
-        changed = true;
-      }
       if (b._inchDia) return;
       var conv = function (v) {
         v = G.num(v, 0);
@@ -218,12 +208,6 @@
           entryDepth: numv(cur, 'as-epit', 0),
           exitDepth: numv(cur, 'as-xpit', 0),
           entryAngle: (function () { var v = numv(cur, 'as-angle', ''); return v === '' ? null : (HB.anglePct() ? HB.pctToDeg(G.num(v, 0)) : G.num(v, 0)); })(),
-          rigSetback: (function () {
-            var v = numv(cur, 'as-angle', ''); var pit = numv(cur, 'as-epit', 0);
-            if (v === '' || pit <= 0) return null;
-            var a = HB.anglePct() ? HB.pctToDeg(G.num(v, 0)) : G.num(v, 0);
-            return a > 0.05 ? +(pit / Math.tan(a * Math.PI / 180)).toFixed(2) : null;
-          })(),
           maxRodBend: numv(cur, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0),
           pipeDiameter: numv(cur, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9),
           reamerDiameter: (function () { var v = numv(cur, 'as-reamer', ''); return v === '' ? null : G.num(v, 0); })(),
@@ -313,9 +297,6 @@
       var blankAng = (angV === undefined || angV === '');
       b.plan.entryAngle = blankAng ? null : +(HB.anglePct() ? HB.pctToDeg(G.num(angV, 0)) : G.num(angV, 0)).toFixed(2);
       b.plan.exitAngle = b.plan.entryAngle == null ? null : -b.plan.entryAngle;
-      // rig location is the input: derive the setback from the angle (rig = point 0)
-      var pitW = G.num(b.plan.entryDepth, 0), angW = b.plan.entryAngle;
-      b.plan.rigSetback = (angW != null && angW > 0.05 && pitW > 0) ? +(pitW / Math.tan(angW * Math.PI / 180)).toFixed(2) : null;
       b.utilities = st.utils.slice();
       G.syncAutoTargets(b);
       var created = HB.store.addBore(b);
@@ -423,7 +404,7 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.8';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.9';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -453,7 +434,6 @@
         entryDepth: 2,
         exitDepth: 6,
         entryAngle: null,      // blank = follow the app recommendation
-        rigSetback: null,      // rig location (point 0) — INPUT; blank = follow rec, set = angle derives from it
         exitAngle: null,
         pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
         reamerDiameter: null,  // blank = recommended (1.5× pipe ⌀)
