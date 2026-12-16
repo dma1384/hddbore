@@ -1226,10 +1226,11 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
   /* ---------- hermite S-curve depth profile ---------- */
 
   // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
-  // Effective entry/exit angles: typed values win; a blank angle means
-  // "follow the recommendation" — the average grade to the exit clamped by
-  // max rod bend, mirrored at the exit — so the design re-recommends itself
-  // whenever the run or depths change, until the operator overrides it.
+  // Effective entry/exit angles: THE RIG LOCATION IS THE INPUT — when a rig
+  // setback is set (point 0 = rig), the string/entry angle is DERIVED from it
+  // (the line rig → pit floor). Otherwise a typed angle wins; a blank angle
+  // means "follow the recommendation" — the average grade to the exit clamped
+  // by max rod bend, mirrored at the exit.
   function effAngles(plan) {
     var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
     var L = num(plan.horizontalLength, 0);
@@ -1237,8 +1238,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
     var recG = cap > 0 ? Math.max(-cap, Math.min(cap, avg)) : avg;
     var recA = Math.atan(recG / 100) / DEG;
+    var sb = num(plan.rigSetback, 0);
     return {
-      a0: (plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0),
+      a0: (sb > 0 && d0 > 0) ? Math.atan(d0 / sb) / DEG
+        : ((plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0)),
       a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0)
     };
   }
@@ -1518,6 +1521,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
       recAngle: Math.atan(recG / 100) / DEG,
+      recSetback: (recG > 0.05 && d0 > 0) ? d0 * 100 / recG : null,   // park the rig here for the rec angle
       feasible: true,
       userSet: false, userAngle: null, userOk: null, userReason: '',
       projected: d1, reason: ''
@@ -1550,7 +1554,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     }
     var v0 = verdict(recG);
     res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
-    var ua = plan.entryAngle;
+    // The user's angle: the rig-derived string angle when a setback is set
+    // (the rig location is the input), else the typed/blank entryAngle
+    var sbU = num(plan.rigSetback, 0);
+    var ua = (sbU > 0 && num(plan.entryDepth, 0) > 0) ? Math.atan(num(plan.entryDepth, 0) / sbU) / DEG : plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
       res.userSet = true; res.userAngle = parseFloat(ua);
       var v1 = verdict(Math.tan(parseFloat(ua) * DEG) * 100);
@@ -1947,6 +1954,16 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       }
       if (!b.plan.targets) { b.plan.targets = []; changed = true; }
       if (G.syncAutoTargets(b).length) changed = true;
+      // rig datum: the rig LOCATION (setback) is now an input — backfill once
+      // from the stored entry angle so existing bores keep their geometry
+      if (!b._rigDatum) {
+        var ea0 = (b.plan.entryAngle != null && b.plan.entryAngle !== '' && G.num(b.plan.entryAngle, 0) > 0.05)
+          ? G.num(b.plan.entryAngle, 0) : null;
+        b.plan.rigSetback = (ea0 != null && G.num(b.plan.entryDepth, 0) > 0)
+          ? +(G.num(b.plan.entryDepth, 0) / Math.tan(ea0 * G.DEG)).toFixed(2) : null;
+        b._rigDatum = true;
+        changed = true;
+      }
       if (b._inchDia) return;
       var conv = function (v) {
         v = G.num(v, 0);
@@ -2025,6 +2042,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           entryDepth: numv(cur, 'as-epit', 0),
           exitDepth: numv(cur, 'as-xpit', 0),
           entryAngle: (function () { var v = numv(cur, 'as-angle', ''); return v === '' ? null : (HB.anglePct() ? HB.pctToDeg(G.num(v, 0)) : G.num(v, 0)); })(),
+          rigSetback: (function () {
+            var v = numv(cur, 'as-angle', ''); var pit = numv(cur, 'as-epit', 0);
+            if (v === '' || pit <= 0) return null;
+            var a = HB.anglePct() ? HB.pctToDeg(G.num(v, 0)) : G.num(v, 0);
+            return a > 0.05 ? +(pit / Math.tan(a * Math.PI / 180)).toFixed(2) : null;
+          })(),
           maxRodBend: numv(cur, 'as-maxbend', s.defMaxRodBend != null ? s.defMaxRodBend : 0),
           pipeDiameter: numv(cur, 'as-pipe', s.defPipeDia != null ? s.defPipeDia : 9),
           reamerDiameter: (function () { var v = numv(cur, 'as-reamer', ''); return v === '' ? null : G.num(v, 0); })(),
@@ -2114,6 +2137,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       var blankAng = (angV === undefined || angV === '');
       b.plan.entryAngle = blankAng ? null : +(HB.anglePct() ? HB.pctToDeg(G.num(angV, 0)) : G.num(angV, 0)).toFixed(2);
       b.plan.exitAngle = b.plan.entryAngle == null ? null : -b.plan.entryAngle;
+      // rig location is the input: derive the setback from the angle (rig = point 0)
+      var pitW = G.num(b.plan.entryDepth, 0), angW = b.plan.entryAngle;
+      b.plan.rigSetback = (angW != null && angW > 0.05 && pitW > 0) ? +(pitW / Math.tan(angW * Math.PI / 180)).toFixed(2) : null;
       b.utilities = st.utils.slice();
       G.syncAutoTargets(b);
       var created = HB.store.addBore(b);
@@ -2221,7 +2247,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.7';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.8';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -2251,6 +2277,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         entryDepth: 2,
         exitDepth: 6,
         entryAngle: null,      // blank = follow the app recommendation
+        rigSetback: null,      // rig location (point 0) — INPUT; blank = follow rec, set = angle derives from it
         exitAngle: null,
         pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
         reamerDiameter: null,  // blank = recommended (1.5× pipe ⌀)
@@ -3206,8 +3233,12 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             planNum('Exit depth (cover)', 'exitDepth', b, 0.1) +
           '</div>' +
           '<div class="grid2">' +
-            angleNum('Entry angle (down +)', 'entryAngle', b) +
+            rigSetbackField(b) +
+            derivedAngleField(b) +
+          '</div>' +
+          '<div class="grid2">' +
             angleNum('Exit angle (down +)', 'exitAngle', b) +
+            '<span></span>' +
           '</div>' +
           '<div class="grid2">' +
             planNum('Product / pipe \u2300', 'pipeDiameter', b, 0.25, 'in') +
@@ -3217,7 +3248,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             planNum('Max rod bend', 'maxRodBend', b, 0.5, '%') +
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
-          '<p class="hint">Diameters are in <b>inches</b>. The rig, string and rod 1 are <b>one assembly</b>: the entry angle is the rig\u2019s aim and rod 1 continues at the same angle — the rig sits pit depth ÷ tan(angle) back from the bit (derived, not a free knob). Max rod bend governs every rod after rod 1: its grade, and its change of angle from the previous rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). The <b>bit enters the ground at the pit floor</b>; the preliminary schedule recommends an aim angle and projects the depth at the exit pit. Angles optional; blank = follow the recommendation.</p>' +
+          '<p class="hint">Diameters are in <b>inches</b>. <b>The rig is point 0 and its location is an input:</b> set the rig setback (rig → bit) + pit depth and the string/entry angle is derived from them — rig, string and rod 1 are one assembly at that angle, and rod 1 continues at the same angle. Leave the setback blank to follow the recommended angle (the rig position then follows it). Max rod bend governs every rod after rod 1: its grade, and its change of angle from the previous rod (as % of rod length) — rods over it get flagged in the Rod Log (0 = off). The <b>bit enters the ground at the pit floor</b>.</p>' +
         '</div>' +
 
         '<div class="panel">' +
@@ -3296,6 +3327,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         if ((f === 'entryAngle' || f === 'exitAngle') && inp.value !== '' && HB.anglePct()) b.plan[f] = +HB.pctToDeg(G.num(inp.value, 0)).toFixed(2);
         if (f === 'horizontalLength') b.plan._runManual = true;
         if (f === 'entryAngle' || f === 'exitAngle') b.plan._anglesTouched = true;
+        if (f === 'rigSetback') {
+          if (!(G.num(b.plan.rigSetback, 0) > 0)) b.plan.rigSetback = null;  // blank/invalid → recommendation mode
+          b.plan._anglesTouched = true;                                       // user pinned the rig
+        }
         HB.store.updateBore(b);
         refreshPlanDerived(b);
       });
@@ -3383,6 +3418,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       var sp = G.startPlan(b);
       b.plan.entryAngle = +sp.recAngle.toFixed(2);
       b.plan.exitAngle = +(-sp.recAngle).toFixed(2);
+      if (sp.recSetback != null) b.plan.rigSetback = +sp.recSetback.toFixed(2);
       b.plan._anglesTouched = true;
       HB.store.updateBore(b);
       refreshPlanDerived(b);
@@ -3433,6 +3469,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     var deg = (v == null || v === '') ? '' : G.num(v, 0);
     return '<label class="field"><span>' + label + ' (\u00B0)</span>' +
       '<input class="input" type="number" step="0.5" data-plan="' + field + '" value="' + deg + '" placeholder="' + recDeg.toFixed(1) + ' rec"></label>';
+  }
+  // The rig location is an INPUT (rig = point 0): blank = follow the
+  // recommendation; set = the string/entry angle derives from it.
+  function rigSetbackField(b) {
+    var v = b.plan.rigSetback;
+    var has = v != null && v !== '' && G.num(v, 0) > 0;
+    var sp = G.startPlan(b);
+    return '<label class="field"><span>Rig setback from bit — rig = point 0 (' + HB.unitLabel(b.units) + ')</span>' +
+      '<input class="input" type="number" step="0.5" min="0.1" data-plan="rigSetback" value="' + (has ? +G.num(v, 0) : '') + '"' +
+      (sp.recSetback != null ? ' placeholder="~' + Math.round(sp.recSetback) + ' rec"' : '') + '></label>';
+  }
+  // Entry/string angle — derived from rig setback + pit depth (read-only).
+  function derivedAngleField(b) {
+    var deg = G.effAngles(b.plan).a0;
+    var shown = HB.anglePct() ? +HB.degToPct(deg).toFixed(2) : +deg.toFixed(2);
+    var fromRig = b.plan.rigSetback != null && b.plan.rigSetback !== '' && G.num(b.plan.rigSetback, 0) > 0 && G.num(b.plan.entryDepth, 0) > 0;
+    return '<label class="field"><span>Entry / string angle — derived (' + (HB.anglePct() ? '% grade' : '\u00B0') + ')</span>' +
+      '<input class="input" data-derived-angle value="' + shown + '" readonly tabindex="-1" style="opacity:.8" title="' +
+      (fromRig ? 'Rig setback + pit depth set the string angle (rig = point 0)' : 'Recommended — set a rig setback to pin it') + '"></label>';
   }
   function planText(label, field, b) {
     return '<label class="field"><span>' + label + '</span>' +
@@ -3500,7 +3555,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       (sp.feasible
         ? (HB.anglePct()
             ? 'Aim the rig at <b>' + HB.fmt.pct(sp.recGrade, 1) + '</b> (' + HB.fmt.num(sp.recAngle, 1) + '\u00B0)'
-            : 'Aim the rig at <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') + ' \u2014 rig, string and rod 1 are one assembly at that angle; rods 2\u2013' + sp.rods + ' steer within max rod bend. Projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
+            : 'Aim the rig at <b>' + HB.fmt.num(sp.recAngle, 1) + '\u00B0</b> (grade ' + HB.fmt.pct(sp.recGrade, 1) + ')') +
+          (sp.recSetback != null ? ' \u2014 park it ~' + HB.fmt.len(sp.recSetback, b.units, 0) + ' back' : '') +
+          ' \u2014 rig, string and rod 1 are one assembly at that angle; rods 2\u2013' + sp.rods + ' steer within max rod bend. Projected depth at the exit pit <b>' + HB.fmt.len(sp.projected, b.units, 2) + '</b> vs target ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet
             ? (sp.userOk
               ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim \u2014 rod 1 follows it \u2014 lands in the exit pit.'
@@ -3610,7 +3667,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           bits.push('run ' + HB.fmt.len(b.plan.horizontalLength, b.units, 0));
           if (!b.plan._anglesTouched) {
             var sp0 = G.startPlan(b);
-            if (b.plan.entryAngle != null) b.plan.entryAngle = +sp0.recAngle.toFixed(1);
+            if (sp0.recSetback != null) b.plan.rigSetback = +sp0.recSetback.toFixed(1);
+            else if (b.plan.entryAngle != null) b.plan.entryAngle = +sp0.recAngle.toFixed(1);
             if (b.plan.exitAngle != null) b.plan.exitAngle = +(-sp0.recAngle).toFixed(1);
             bits.push(HB.anglePct() ? 'pitch ' + HB.degToPct(sp0.recAngle).toFixed(1) + '%' : 'angles ' + sp0.recAngle.toFixed(1) + '\u00B0');
           }
