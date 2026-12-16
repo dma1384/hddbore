@@ -14,10 +14,29 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `abfde0d` (working tree clean, 52/52 smoke checks green).
+**State:** committed at `24a005a` (working tree clean, 53/53 smoke checks green).
+Build stamp **2026.12.15.12**, service worker **v13**, standalone rebuilt.
 The user is doing **real-world field testing** between sessions; their feedback
-trages into the ideas list below. The round-by-round session log below records
+drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
+
+**⚠ TOP OPEN ITEM — the entry "kink" (asked, options offered, answer pending).**
+On a current build the user asked *"why is the curvitur not starting from the
+rig?"* with a screenshot of one of their bores: **entry pit 4 ft = exit cover
+4 ft (flat bore), entry angle blank → recommended 0.0°, rods 10 ft, run 67 ft**.
+The drawing follows the model but reads wrong to them: with a 0° rod 1 and a
+4 ft pit, the string leg (rig → pit floor) descends at ~22° (the setback falls
+back to ~1 rod because tan 0° → infinite setback) and then **kinks at the bit**
+where rod 1 runs flat. Options were offered, awaiting their pick:
+1. the entry angle follows the string geometry whenever a pit exists, so rig +
+   string + rod 1 are collinear — one straight line out of the rig (~22° for
+   that bore, or a shallower pit);
+2. keep current behaviour (the curve leaves the rig at the typed/recommended
+   angle and kinks at the pit floor when they disagree) — they pick a real
+   entry angle;
+3. something else (e.g. don't draw the rig→pit-floor leg as part of the curve).
+Promised but not done: the **"RIG 0 @ GROUND" label collides with the "ground
+surface" caption** at the plot top-left — separate them.
 
 **Open queue (agreed with the user, in build order):**
 1. Ground profile builder & survey points (terrain along the alignment).
@@ -31,14 +50,43 @@ every change; the open queue is right under it.
 their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 
 **Open questions parked with the user (answers change maths, not just UI):**
+- The entry-kink question above (options 1/2/3) — the immediate one.
 - Station datum (PARTIALLY answered, round 8): the profile geometry + axis now
-  start at the RIG (point 0 = rig at ground; margin = true setback; axis labels
-  = distance from rig). Rod/utility LOG stations still count from the soil
-  entry (rod n = n·rodLength — rods-in-hole): deliberate, because rod counting
-  shouldn't depend on the rig angle. Full re-datum of the log columns is
-  parked — ask if the user wants it after all.
+  start at the RIG (point 0 = rig at ground; margin = derived setback; axis
+  labels = distance from rig). Rod/utility LOG stations still count from the
+  soil entry (rod n = n·rodLength — rods-in-hole): deliberate, because rod
+  counting shouldn't depend on the rig angle. Full re-datum of the log columns
+  is parked — ask if the user wants it after all.
 
-(The entry-pitch question was ANSWERED in round 8 — see below.)
+**Current entry-geometry model (settled round 8 after several retries — don't
+re-litigate without the user):**
+- **Rig + string + rod 1 = ONE rigid assembly at ONE angle** (the entry angle).
+  There is no separate "string angle".
+- **Entry angle = a free input** (blank = follow the recommendation = average
+  grade to the exit). The bend cap does NOT limit the entry.
+- **maxRodBend = a change RATE per rod**: rod k+1's grade may differ from rod
+  k's by ≤ cap; **rod 1 exempt** (it follows the rig); NO absolute grade cap —
+  a steep entry (25/35/45% grades) is steerable, it just takes more rods to
+  straighten out.
+- `G.startPlan` = reachable depth **band** under the change-rate extremes
+  (greedy hi/lo grade sequences over rods 2..n); verdict reasons `shallow`/
+  `steep` only, plus `userReason`/`userAngle`/`userOk`/`projected` for the
+  fail text; `computeRods.bendPct` = angle change vs the previous rod; the
+  prelim design check flags per-rod angle changes > cap.
+- **Profile**: datum = rig = point 0; station axis "from rig"; the design
+  polyline is drawn **starting at the rig** — straight leg at the entry angle
+  down to the pit floor (= string + rod 1), then the S-curve to the exit; rig
+  box label `rig 0 @ ground`; the ONE angle rides the rod-1 label; margin =
+  derived setback (pit ÷ tan angle), fallback margin when the aim is level.
+- **Degenerate case (= the open item above):** level aim (0°, or blank →
+  rec 0) + a real pit → the string leg can't be collinear with a 0° rod 1 →
+  kink at the bit.
+- **Retried and RETRACTED this round — do NOT re-add unprompted:** (a) rig
+  location as an input (setback field + derived-angle readout) — "i dont need
+  rig set location"; (b) MAX RIG SHIFT = 2 rods (min entry angle, `rigshift`
+  verdict, "park it ~Y back") — "remove all the rig setback options and bring
+  back the entry angle option". Demo bores keep the rig-shift-era tweaks
+  (pit 0.8, b2 angle 8°) — harmless.
 
 **Field-test round 1 changes (this session):** standalone `file://` can't do
 camera/GPS (not a secure context) — user tests over the LAN https server instead
@@ -128,39 +176,16 @@ rod-1-end composite (string segment vs underground rod split) in prelim banner +
 PDF. **Build stamp** `HB.version` shown in Settings diagnostics — the one-glance
 answer to "nothing changed" (stale client); bump it every release.
 
-**Field-test round 8 (rig + rod 1 = ONE assembly):** the user settled the
-entry-pitch question — **the rig, string and rod 1 are one rigid piece of
-equipment**: the rig's aim angle IS rod 1's underground angle (collinear), and
-steering ("adjust") happens from rod 2 on within max rod bend.
-The rig-location INPUT experiment was rolled back the same round ("i dont
-need rig set location — i just need the curvature to start from the rig"):
-the entry angle stays the input (blank = recommendation) and the rig location
-stays DERIVED. What settled it: **the design curve is drawn STARTING AT THE
-RIG** — one continuous polyline from point 0 (rig, ground) straight down at
-the entry angle to the pit floor (that leg = string + rod 1), then the
-S-curve to the exit; the separate rust string line is gone (the curve covers
-it). The MAX RIG SHIFT = 2 rods rule (min entry angle = atan(pit ÷
-2·rodLength), `rigshift` reason, "park it ~Y back") was built on the user's
-"never more" instruction and then RETRACTED the same session: "remove all
-the rig setback options and bring back the entry angle option" — the entry
-angle is a fully free input again (blank = recommendation); no rig-setback
-UI or machinery remains (recSetback/minGrade/rigshift all gone). Demo bores
-keep the rig-shift-era tweaks (pit 0.8, b2 angle 8°) — harmless. **The profile
-datum is THE RIG = point 0** — the margin IS the setback, the station axis starts at
-the rig ("station from rig →"), the bit sits at its setback station, string +
-rod 1 collinear on screen; `G.entryPitch` gains `stringLen`; label `rig 0 @
-ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a reachable depth **band** under the
-**change-rate** model (user-corrected, round 8): the entry is FREE (rod 1 =
-the rig aim — 25/35/45% grades allowed; the cap does not limit the entry) and
-rods 2..n **change grade by ≤ cap per rod** — a steeper entry simply takes
-more rods to straighten (NO absolute grade cap — max rod bend is a change
-rate, not a hole-angle limit); reasons `shallow`/`steep` (`kink`/`rigshift`
-retired), plus `userReason` + user-specific `projected` for the fail text);
-`computeRods` `bendPct` = angle **change** vs the previous rod (rod 1 vs the
-rig aim), `bendOk` = change ≤ cap, **rod 1 exempt** (follows the rig); the
-prelim's design check flags rods changing angle by more than the cap per rod. Banner/PDF wording: "Aim the rig at …", "rig +
-string + rod 1 = one assembly". Build stamp 2026.12.15.12, SW v13, standalone
-rebuilt.
+**Field-test round 8 (entry-geometry settle-out):** rig + string + rod 1
+confirmed as ONE rigid assembly at one angle; the entry angle became a free
+input; max rod bend redefined as a per-rod change RATE (steep entries
+steerable — just more rods to straighten); the profile datum moved to the rig
+(point 0) with the design curve drawn STARTING at the rig; two experiments
+were built then retracted on user instruction (rig-location input; 2-rod max
+rig shift) — see "Current entry-geometry model" under Where we left off for
+the settled state and what NOT to re-add. Banner/PDF wording: "Aim the rig at
+…", "rig + string + rod 1 = one assembly". Build stamp 2026.12.15.12, SW v13,
+standalone rebuilt.
 
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
@@ -177,8 +202,11 @@ rebuilt.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** standalone single-file
-build + builder gotcha; SW v6 self-heal + offline floor page + online/offline
+**Session history (what changed lately, newest first):** round-8 entry-geometry
+settle-out (one-assembly model; bend cap = per-rod change rate; profile datum =
+rig; curve drawn from the rig; rig-location input + 2-rod rig-shift rule built
+then retracted); profile framing + entry-rhythm fixes; standalone single-file
+build + builder gotcha; SW self-heal + offline floor page + online/offline
 toasts; CA→leaf cert chain that follows the LAN + `/trust.mobileconfig`;
 3-state install button + settings diagnostics; dark/light/auto theme; profile
 zoom + reset; prelim rod schedule + profile rings; utility GPS auto-station;
@@ -191,7 +219,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (52 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (53 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -249,7 +277,7 @@ npm run build:single # just the single-file build → hddbore-standalone.html
 index.html            app shell (loads vendor/leaflet, tesseract CDN, js/*)
 styles.css            all styling (incl. print/PDF report + dark theme)
 manifest.webmanifest  PWA manifest (id, standalone, PNG any/maskable icons)
-sw.js                 service worker v6 — network-first + tile cache-first,
+sw.js                 service worker (v13) — network-first + tile cache-first,
                       self-healing precache on activate, offline floor page,
                       auto-reload on update
 icon.svg              app icon (vector source of truth)
@@ -298,6 +326,9 @@ bore = {
                                           //   entryDepth); exit = depth at the
                                           //   exit pit. Bore units
     entryAngle, exitAngle,                // degrees, + = drilling DOWN
+                                          //   (entry = free input; blank =
+                                          //    recommendation; the bend cap
+                                          //    does NOT limit it)
     pipeDiameter, reamerDiameter,         // INCHES  (always)
     maxRodBend,                           // % — 0 = off
     product,                              // free text
@@ -334,12 +365,16 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
   clamped to `±3Δ` so it never wildly overshoots. Angles 0 →
   a clean smoothstep. `G.alongHoleLength` integrates the true curved length
   (longer than the horizontal run); `G.maxDepth` gives the deepest point.
+- **Entry geometry** = see "Current entry-geometry model" under Where we left
+  off: rig + string + rod 1 one assembly at one angle; entry angle a free
+  input (blank = recommendation); bend cap = per-rod change rate; profile
+  datum = the rig (point 0), curve drawn starting at the rig.
 - **Per-rod percentages** (`G.computeRods`): `borePct` = station ÷ along-hole length
   (completion); `depthPct` = depth ÷ target exit depth; plus variance, inclination,
   grade, and `bendPct`/`bendOk` — `bendPct` = the rod's angle **change** vs the
-  previous rod (rod 1 vs the rig aim); flagged ⚠ if the grade or that change
-  exceeds `plan.maxRodBend`. **Rod 1 is exempt** (it follows the rig — one
-  assembly).
+  previous rod (rod 1 vs the rig aim); flagged ⚠ if that change exceeds
+  `plan.maxRodBend` (change-rate only — there is NO absolute grade cap).
+  **Rod 1 is exempt** (it follows the rig — one assembly).
 - **Utility crossing** (`G.utilityCover`): user picks **under/over** + a **cover**
   (soil gap). App auto-calcs `requiredBoreDepth` (= depth ± cover by crossing),
   the actual `boreDepth` at that station, `clearance` (= gap − pipe radius), and a
@@ -454,7 +489,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (52 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (53 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
@@ -508,7 +543,8 @@ change** — it's the safety net.
 ## Backup
 
 - **Git repo** in this folder — history: `cb7d2cd` (initial app) → `9b93965`
-  (everything since: PDF map, schedule, theme, PWA/install/cert, standalone build).
+  (PDF map, schedule, theme, PWA/install/cert, standalone build) → `7f323ea`
+  (round-7 close-out) → `24a005a` (round-8 entry-geometry model).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
