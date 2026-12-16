@@ -14,9 +14,9 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `607e6fe` (working tree clean, **57/57** smoke checks
-green). Build stamp **2026.12.16.16**, service worker **v17**, standalone
-rebuilt (439 KB).
+**State:** committed at `b77783f` (working tree clean, **59/59** smoke checks
+green). Build stamp **2026.12.16.17**, service worker **v18**, standalone
+rebuilt (442 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -261,7 +261,24 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-11b
+**Session history (what changed lately, newest first):** round-11c
+**profile-truth pass** (field feedback: "pit still drawing incorrectly / curve
+not smooth"): (a) the ENTRY PIT IS NOW CUT OUT OF THE GROUND LINE — with a pit
+the surface is drawn as a `path.ground` open excavation from the rig lip down,
+along the pit floor under the string, up the soil face at the bit (undisturbed
+ground resumes to the exit; the old full-width ground line used to LID the
+void; `.pit` is now a fill-only tint polygon, no stroke, no cosmetic `pitW`);
+no-pit bores keep the plain `line.ground`. (b) **plannedProfile sampling bug
+fixed** — it paired arc-length stations with horizontal-fraction depths
+(`f(i/N)`), so the drawn design line slid off its own prelim rings wherever
+grades were steep (~2.7 px on a ±25° bore; visible as "curve not clean");
+sampling is now station-uniform through `stationToT`, EXACTLY matching
+`plannedDepthAtStation` — rings sit on the curve by construction (guard
+"drawn design curve passes exactly through its prelim rings", negative-control
+verified). (c) **actual/logged path smoothed** — straight rod-to-rod chords
+replaced by a Catmull-Rom→Bézier `smoothD` path (`viz.js` local helper) that
+passes exactly through every logged rod. Smoke 57→59.
+round-11b
 **rig-setback lever** (Plan tab, `#rig-lever` under the angle fields —
 user asked for "the levers option"): readout "Rig sits ≈ X from the pit ·
 setback = pit ÷ tan(angle)" (+ lift note when the 8° minimum applies) and
@@ -296,7 +313,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (57 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (59 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -577,12 +594,24 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
    FRACTION (Δt) instead of Δt×L made interior knot grades ~100× too steep;
    the curve still passed exactly through its knots, so only a between-knots
    depth probe caught it.
+11. **Entry-pit drawn wrong (round 11, twice)** — first the void was drawn
+    FORWARD of the bit (entry marker at the pit's left edge), then the fix
+    still kept a full-width ground line LIDDING the excavation. Truth: rig +
+    string sit in air over the excavation, so with a pit the surface is one
+    `path.ground` cut — rig lip → floor → soil face at the bit → level ground;
+    `.pit` is a fill-only tint (no stroke, no cosmetic width). Don't re-add a
+    lid line or a stroked pit box.
+12. **Station/arc sampling mixup (round 11c)** — `plannedProfile` drew depth
+    `f(t)` at along-hole station `sl+t·total`, pairing arc stations with
+    horizontal fractions; the curve drifted off the prelim rings (and looked
+    "not clean") exactly where grades steepen. Stations must map through
+    `stationToT` like `plannedDepthAtStation` does — smoke-enforced.
 
 ---
 
 ## Testing
 
-`test/smoke.js` (57 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (59 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
