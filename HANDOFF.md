@@ -79,6 +79,14 @@ their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
   pit depth at the 8° minimum; 22 ft ⇒ ~3.1 ft pit). Steeper entry angle or
   shallower pit = rig closer. If they ever want the rig visually closer, the
   lever is the angle, not the drawing.
+- **Round-11e (asked, unanswered):** now that steering runs wall-to-exit, do
+  they want the LAST rod to roll dead straight into the exit pit (some crews
+  want a straight breakout for pullback)? Current model bends continuously to
+  the exit (`rB = 0`); restoring an exit-side-only ramp is one line in
+  `makeDepthFn` if they ask.
+- **Round-11d (asked, unanswered):** when the recommendation rides a crossing
+  secant (e.g. 10.4°), should the blank exit angle keep mirroring it (−10.4°)
+  or get its own chord-based value? Current: mirrors (effAngles default).
 
 **Current design-curve model (round 9 — don't re-litigate without the user):**
 `G.makeDepthFn` builds the profile the way a steerable hole is drilled
@@ -710,7 +718,10 @@ change** — it's the safety net.
   (PDF map, schedule, theme, PWA/install/cert, standalone build) → `7f323ea`
   (round-7 close-out) → `24a005a` (round-8 entry-geometry model) → `2ab13ce`
   (round-9 curve rebuild: TAT + 8° pit minimum) → `03f2969` (round-10 rig-datum
-  stations).
+  stations) → `607e6fe` (round-11 pit side + setback lever) → `b77783f`
+  (round-11c pit cut-out + arc sampling + smooth actual path) → `fd21d1b`
+  (round-11d smart entry rec + target depth pair) → `1d1973c` (round-11e
+  steering at the pit wall; HANDOFF close-outs on top).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
