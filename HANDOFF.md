@@ -14,11 +14,28 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `2ab13ce` (working tree clean, 55/55 smoke checks green).
-Build stamp **2026.12.15.13**, service worker **v14**, standalone rebuilt (433 KB).
+**State:** committed at `03f2969` (working tree clean, 56/56 smoke checks green).
+Build stamp **2026.12.15.14**, service worker **v15**, standalone rebuilt (436 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
+
+**✅ RIG-DATUM STATIONS (round 10 — the user's field rule).** "Starting from
+the rig the rods are every 10 ft — the 1st rod starts 10 after the rig":
+**station 0 = the rig**, the rig string IS the first rods (rod 1 ENDS at
+1 × rodLength along the hole; rods 1..kFull sit in the trough; the bit sits at
+station `G.stringLen = pit ÷ sin(entry angle)`). This also closes the parked
+station-datum question — rod AND utility log stations are rig-datum now.
+Plumbing: `stringLen` exported from geom; `alongHoleLength` = string + curve
+(progress/plannedRods follow); `plannedDepthAtStation` is linear on the string
+leg (depth = s ÷ stringLen × pit) then follows the curve; `stationToHorizontal`
+STAYS from-the-entry-stake (GPS/targets/map/surface lookups) and reads 0 for
+trough rods; `stationFromHorizontal/GPS` add the string; `startPlan` gained
+`stringRods`/`totalRods` (its bend band now runs over the STEERABLE slots =
+totalRods − stringRods). Banner/hint/schedule headers say "from rig"; the rig
+row shows the bit station; the profile axis is true along-hole from the rig
+and prelim ring 1 sits one rod length from the rig. Demo logged rods/
+depths follow the new datum automatically.
 
 **✅ THE KINK IS FIXED + THE CURVE REBUILT (round 9 — "try the 1st one").**
 The user approved **option 1**: the entry curve is ALWAYS collinear. Two
@@ -50,12 +67,10 @@ caption (caption moved to the plot's top-right corner).
 their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 
 **Open questions parked with the user (answers change maths, not just UI):**
-- Station datum (PARTIALLY answered, round 8): the profile geometry + axis now
-  start at the RIG (point 0 = rig at ground; margin = derived setback; axis
-  labels = distance from rig). Rod/utility LOG stations still count from the
-  soil entry (rod n = n·rodLength — rods-in-hole): deliberate, because rod
-  counting shouldn't depend on the rig angle. Full re-datum of the log columns
-  is parked — ask if the user wants it after all.
+- ~~Station datum~~ — ANSWERED round 10: everything counts from the RIG
+  (station 0 = rig; the rig string is rods 1..kFull; bit at station
+  stringLen). "From entry" horizontal columns/GPS maths stay entry-datum
+  surface distances on purpose.
 - Round-9 field check: on a real flat bore with a pit the curve now bulges
   (descends then rises back to exit depth at the 8° minimum). If they want
   flatter flat-bore profiles, the lever is a shallower pit or a bigger
@@ -242,10 +257,13 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-8 entry-geometry
-settle-out (one-assembly model; bend cap = per-rod change rate; profile datum =
-rig; curve drawn from the rig; rig-location input + 2-rod rig-shift rule built
-then retracted); profile framing + entry-rhythm fixes; standalone single-file
+**Session history (what changed lately, newest first):** round-10 rig-datum
+stations (rod 1 ends 1 rod from the rig; rig string = rods 1..k; bit station
+= stringLen); round-9 curve rebuild (TAT profile + 8° pit-string minimum +
+collinear rig leg — kink fixed, label collision fixed); round-8 entry-geometry
+settle-out (one-assembly model; bend cap = per-rod change rate; profile datum
+= rig; curve drawn from the rig; rig-location input + 2-rod rig-shift rule
+built then retracted); profile framing + entry-rhythm fixes; standalone single-file
 build + builder gotcha; SW self-heal + offline floor page + online/offline
 toasts; CA→leaf cert chain that follows the LAN + `/trust.mobileconfig`;
 3-state install button + settings diagnostics; dark/light/auto theme; profile
@@ -259,7 +277,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (55 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (56 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -317,7 +335,7 @@ npm run build:single # just the single-file build → hddbore-standalone.html
 index.html            app shell (loads vendor/leaflet, tesseract CDN, js/*)
 styles.css            all styling (incl. print/PDF report + dark theme)
 manifest.webmanifest  PWA manifest (id, standalone, PNG any/maskable icons)
-sw.js                 service worker (v14) — network-first + tile cache-first,
+sw.js                 service worker (v15) — network-first + tile cache-first,
                       self-healing precache on activate, offline floor page,
                       auto-reload on update
 icon.svg              app icon (vector source of truth)
@@ -375,7 +393,8 @@ bore = {
     entryGPS:{lat,lng}|null, exitGPS:{lat,lng}|null
   },
   rods:      [ { n, depth, angle, note, photo(dataURL), gps:{lat,lng}|null, ts } ],
-  utilities: [ { id, name, type, station, depth,
+  utilities: [ { id, name, type,   // station = along-hole FROM THE RIG
+                 station, depth,
                  crossing:'under'|'over', cover,   // cover = soil gap bore↔utility
                  diameter /*in*/, note, gps:{lat,lng}|null } ],
   reaming:   [ { id, diameter /*in*/, type:'pilot'|'preream'|'final', rod, date, note } ],
@@ -394,8 +413,11 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Conventions & key decisions
 
-- **Depth** = below ground, positive down. **Station** = distance *along the hole*
-  from entry (rod *n* ends at `n × rodLength`). **Angle** = degrees, **+ = down**
+- **Depth** = below ground, positive down. **Station** = distance *along the
+  hole from the RIG* (rig datum, round 10): rod *n* ends at `n × rodLength`,
+  the rig string is rods 1..kFull, the bit sits at `G.stringLen = pit ÷
+  sin(entry angle)` (0 with no pit). *Horizontal* distances (GPS projections,
+  targets, "from entry" columns, map) are measured from the soil ENTRY. **Angle** = degrees, **+ = down**
   (so an exit angle is usually negative — the bore angles back up to daylight).
 - **Units:** lengths are m **or** ft (global default + per-bore override).
   **Diameters are ALWAYS inches** (pipe, reamer, reaming stages, utility ⌀).
@@ -541,7 +563,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (55 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (56 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
@@ -596,8 +618,9 @@ change** — it's the safety net.
 
 - **Git repo** in this folder — history: `cb7d2cd` (initial app) → `9b93965`
   (PDF map, schedule, theme, PWA/install/cert, standalone build) → `7f323ea`
-  (round-7 close-out) → `24a005a` (round-8 entry-geometry model) → round-9
-  curve rebuild (TAT + 8° pit minimum).
+  (round-7 close-out) → `24a005a` (round-8 entry-geometry model) → `2ab13ce`
+  (round-9 curve rebuild: TAT + 8° pit minimum) → `03f2969` (round-10 rig-datum
+  stations).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
