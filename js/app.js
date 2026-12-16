@@ -404,7 +404,7 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.2';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.3';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -437,6 +437,7 @@
         exitAngle: null,
         pipeDiameter: s.defPipeDia != null ? s.defPipeDia : 9,        // inches
         reamerDiameter: null,  // blank = recommended (1.5× pipe ⌀)
+        rigSetback: 1,         // horizontal rig→soil-entry distance (rig = 0)
         maxRodBend: s.defMaxRodBend != null ? s.defMaxRodBend : 0,    // % — 0 = off
         product: '',
         entryGPS: null,

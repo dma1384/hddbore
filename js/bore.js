@@ -174,6 +174,10 @@
             planNum('Run length (horizontal)', 'horizontalLength', b, 1) +
           '</div>' +
           '<div class="grid2">' +
+            planNum('Rig setback from entry (rig = 0)', 'rigSetback', b, 0.5) +
+            '<span></span>' +
+          '</div>' +
+          '<div class="grid2">' +
             planNum('Entry pit depth (dig)', 'entryDepth', b, 0.1) +
             planNum('Exit depth (cover)', 'exitDepth', b, 0.1) +
           '</div>' +

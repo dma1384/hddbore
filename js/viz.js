@@ -50,9 +50,10 @@
     maxD *= 1.18;
     if (maxD <= 0) maxD = 1;
 
-    var X = function (station) { return padL + (station / total) * plotW; };
+    var rigM = Math.max(0, G.num(plan.rigSetback, 1));
+    var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
-    var invX = function (px) { return ((px - padL) / plotW) * total; };
+    var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
 
     // ---- zoomable profile ----
     // view state persists on the host across re-renders (resize, rod highlight)
@@ -190,12 +191,14 @@
     var tanA = Math.tan(ra);
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
-    var backU = Math.abs(tanA) > 0.02 ? ed / tanA : 0;
-    backU = Math.min(backU, (total || 0) * 0.5);
-    var pivotX = Math.max(padL + 4, ex - backU * pxUH);
+    // rig = horizontal 0 at the left edge; the string pivot→bit runs at its
+    // true atan(pit depth / setback) angle, rod 1 continues collinear
+    // underground at the entry angle
+    var pivotX = X(-rigM);
+    var strA = rigM > 0.001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
-    svg.push('<rect x="' + (pivotX - 18) + '" y="' + (Y(0) - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
-    svg.push('<text x="' + (pivotX - 18) + '" y="' + (Y(0) - 21) + '" class="mk-lbl">rig @ ground</text>');
+    svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
+    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 21) + '" class="mk-lbl">rig @ 0 \u00B7 string ' + strA.toFixed(0) + '\u00B0</text>');
     var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
     var tx2 = ex + u1 * pxUH;
     var ty2 = Y(ed) + u1 * tanA * pxUV;
