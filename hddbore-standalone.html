@@ -4695,13 +4695,17 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     maxD *= 1.18;
     if (maxD <= 0) maxD = 1;
 
-    // Rig + string + rod 1 are ONE straight line at the entry angle: the pivot
-    // sits where that line meets the surface (setback = pit ÷ tan A), clamped
-    // so a very shallow aim can't blow the plot scale up.
+    // Rig + string + rod 1 are ONE straight line at the entry angle (the rig's
+    // aim; true setback = pit ÷ tan A). The plot stays BORE-CENTRIC: the pivot
+    // gets only a small visual margin — laying out the true setback would
+    // rescale the whole plot (squashing the curve) for shallow aims. The true
+    // setback is reported in the prelim banner + PDF. When the aim is steep
+    // enough that the true setback fits the margin, string + rod 1 are
+    // genuinely collinear on screen; otherwise the string is a schematic.
     var ea = G.effAngles(plan);
     var ra = ea.a0 * Math.PI / 180;
     var sbTrue = ra > 0.002 ? G.num(plan.entryDepth, 0) / Math.tan(ra) : Infinity;
-    var rigM = Math.max(0, Math.min(sbTrue, Math.max(3 * G.rodLength(bore), total * 0.35, G.num(plan.entryDepth, 0) * 2)));
+    var rigM = Math.max(0, Math.min(sbTrue, Math.max(1.5 * G.rodLength(bore), total * 0.06)));
     var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
@@ -4833,23 +4837,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
-    // Rig + string + rod 1: ONE straight line at the entry angle (the rig's
-    // aim). The pivot sits at the derived setback so string, bit and rod 1
-    // are collinear; when the setback is clamped for scale the label shows
-    // both angles honestly.
+    // Rig + string + rod 1: one assembly at the entry angle. The string is a
+    // schematic connector from the rig pivot to the bit; the ONE angle is
+    // carried by the rod-1 label (and the prelim banner / PDF) — never a
+    // separate "string angle".
     var tanA = Math.tan(ra);
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
     var pivotX = X(-rigM);
-    var strA = rigM > 0.0001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
-    var collinear = Math.abs(strA - ea.a0) <= 0.5;
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
     // rig 0 sits ON the ground line: box bottom at depth 0, tick through it
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + (Y(0) - 5).toFixed(1) + '" x2="' + pivotX.toFixed(1) + '" y2="' + (Y(0) + 5).toFixed(1) + '" class="grid"/>');
     svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 10) + '" width="18" height="10" rx="2" class="rig-box"/>');
-    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">' +
-      (collinear ? 'rig + string @ ' + HB.fmt.angle(ea.a0)
-                 : 'rig 0 @ ground \u00B7 string ' + strA.toFixed(0) + '\u00B0 \u00B7 rod 1 @ ' + HB.fmt.angle(ea.a0)) + '</text>');
+    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">rig 0 @ ground</text>');
     var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
     var tx2 = ex + u1 * pxUH;
     var ty2 = Y(ed) + u1 * tanA * pxUV;

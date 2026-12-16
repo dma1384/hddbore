@@ -130,10 +130,13 @@ answer to "nothing changed" (stale client); bump it every release.
 entry-pitch question — **the rig, string and rod 1 are one rigid piece of
 equipment**: the rig's aim angle IS rod 1's underground angle (collinear), and
 steering ("adjust") happens from rod 2 on within max rod bend. Baked in:
-`plan.rigSetback` is **gone** (was a visual knob, default 1) — the pivot is
-derived, setback = pit depth ÷ tan(entry angle), drawn clamped for scale (the
-label shows string vs rod-1 angles only when the clamp bites, else "rig +
-string @ A°"); `G.entryPitch` returns the single assembly angle + setback (the
+`plan.rigSetback` is **gone** (was a visual knob, default 1) — the
+true setback is derived (pit depth ÷ tan(entry angle)) and reported in the
+prelim banner + PDF; the profile stays **bore-centric** — the pivot gets only
+a small visual margin (laying out the true setback rescaled the plot and
+squashed the curve for shallow aims — caught in field-test round 8, fixed
+before release); label is `rig 0 @ ground`, the ONE angle rides the rod-1
+label (never a separate "string angle"); `G.entryPitch` returns the single assembly angle + setback (the
 string/rod split is retired); `G.startPlan` models steering as a reachable
 depth **band**: rod 1 fixed at the aim, rods 2..n each with grade within ±cap
 AND change ≤ cap per rod (greedy extremes; reason `kink` = the next rod can't
