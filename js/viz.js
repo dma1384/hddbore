@@ -197,8 +197,10 @@
     var pivotX = X(-rigM);
     var strA = rigM > 0.001 ? Math.atan(ed / rigM) * 180 / Math.PI : 90;
     svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
-    svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
-    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 21) + '" class="mk-lbl">rig @ 0 \u00B7 string ' + strA.toFixed(0) + '\u00B0</text>');
+    // rig 0 sits ON the ground line: box bottom at depth 0, tick through it
+    svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + (Y(0) - 5).toFixed(1) + '" x2="' + pivotX.toFixed(1) + '" y2="' + (Y(0) + 5).toFixed(1) + '" class="grid"/>');
+    svg.push('<rect x="' + (pivotX - 20) + '" y="' + (Y(0) - 10) + '" width="18" height="10" rx="2" class="rig-box"/>');
+    svg.push('<text x="' + (pivotX - 20) + '" y="' + (Y(0) - 14) + '" class="mk-lbl">rig 0 @ ground \u00B7 string ' + strA.toFixed(0) + '\u00B0</text>');
     var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
     var tx2 = ex + u1 * pxUH;
     var ty2 = Y(ed) + u1 * tanA * pxUV;
