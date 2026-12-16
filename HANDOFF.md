@@ -14,7 +14,7 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `57aa4fe` (working tree clean, 44/44 smoke checks green).
+**State:** committed at `8361ef5` (working tree clean, 52/52 smoke checks green).
 The user is doing **real-world field testing** between sessions; their feedback
 trages into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -29,6 +29,15 @@ every change; the open queue is right under it.
 
 (Context: the user supplied BoreWise credentials and asked for its feature set;
 their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
+
+**Open questions parked with the user (answers change maths, not just UI):**
+- Entry pitch: recommendation/steering currently drive off the UNDERGROUND rod
+  angle; the composite rig-inclusive pitch is reported alongside. Confirm whether
+  the recommendation should drive off the composite instead.
+- Station datum: the profile draws the rig at horizontal 0 ("rig 0 @ ground"),
+  but rod/utility stations remain measured from the soil entry. The user floated
+  moving the station datum to the rig — NOT done (calc-side change) pending
+  confirmation.
 
 **Field-test round 1 changes (this session):** standalone `file://` can't do
 camera/GPS (not a secure context) — user tests over the LAN https server instead
@@ -90,6 +99,33 @@ proximity banner, PDF) with a one-time `_inchUt` migration (bore units ×12 or
 GPS fills the station live.** Map fit zoom follows bore length (`fitZoom`:
 <15→z20, <40→z19, <120→z18, else z17; manual zoom to z22, tiles upscale past
 native z19).
+
+**Field-test round 7 (post-resume): BoreWise planner parity + starting-geometry
+iterations.** Map parity: manual surveyed coords (plan GPS panel lat/lng inputs),
+utility markers status-coloured with tap popups, Directions/Satellite deep links,
+map **edit mode** (✏ Move points — drag entry/exit/utility, stations re-measure
+on drop). **811/One Call ticket** field (header + PDF). **Angle readout toggle**
+(settings, percent-first default): every angle input/readout converts via
+`HB.degToPct`/`HB.pctToDeg`; storage stays degrees. **GPS accuracy**: all pins
+use `HB.geoOpts()` (highAccuracy, maximumAge 0); accuracy captured (`acc`) and
+shown ±X m; weak-fix (>10 m) warning; 6-dp coords; ⟳ re-measure action on pinned
+utilities. **Crossing targets** (creek/river/building): `plan.targets` via-points
+laid THROUGH by a multi-control Hermite `makeDepthFn` (entry/exit angles at the
+ends, interior tangents = secant average, clamped); drawn on the profile
+(`.tg-line`/`.tg-mark`), listed planned-vs-required, printed in PDF. **Auto-
+avoid**: `G.syncAutoTargets` adds/updates an auto via-point (flagged
+`auto: <utId>`) holding `max(cover, reamerR+0.5)` gap when the DESIGN path
+clashes (clash/wrong-way); proximity-only utilities never reroute (alert banner
+only); synced on utility add/edit/delete, GPS changes, measure-run, wizard
+create and load. **Utility depths are inches** everywhere, one-time `_inchUt`
+migration. **Starting geometry (user-driven iterations):** rig = horizontal 0 on
+the profile (`plan.rigSetback`, default 1; X/invX carry the margin), rig box
+sits ON the ground line ("rig 0 @ ground · string S°"), string pivot→bit at true
+atan(pit/setback), rod 1 continues collinear underground (`rod1-tangent` +
+`rod 1 @` label). **Entry pitch incl. rig string**: `G.entryPitch` = rig(0,0)→
+rod-1-end composite (string segment vs underground rod split) in prelim banner +
+PDF. **Build stamp** `HB.version` shown in Settings diagnostics — the one-glance
+answer to "nothing changed" (stale client); bump it every release.
 
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
