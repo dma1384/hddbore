@@ -14,7 +14,7 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `8361ef5` (working tree clean, 52/52 smoke checks green).
+**State:** committed at `abfde0d` (working tree clean, 52/52 smoke checks green).
 The user is doing **real-world field testing** between sessions; their feedback
 trages into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -31,13 +31,12 @@ every change; the open queue is right under it.
 their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 
 **Open questions parked with the user (answers change maths, not just UI):**
-- Entry pitch: recommendation/steering currently drive off the UNDERGROUND rod
-  angle; the composite rig-inclusive pitch is reported alongside. Confirm whether
-  the recommendation should drive off the composite instead.
 - Station datum: the profile draws the rig at horizontal 0 ("rig 0 @ ground"),
   but rod/utility stations remain measured from the soil entry. The user floated
   moving the station datum to the rig — NOT done (calc-side change) pending
   confirmation.
+
+(The entry-pitch question was ANSWERED in round 8 — see below.)
 
 **Field-test round 1 changes (this session):** standalone `file://` can't do
 camera/GPS (not a secure context) — user tests over the LAN https server instead
@@ -127,6 +126,25 @@ rod-1-end composite (string segment vs underground rod split) in prelim banner +
 PDF. **Build stamp** `HB.version` shown in Settings diagnostics — the one-glance
 answer to "nothing changed" (stale client); bump it every release.
 
+**Field-test round 8 (rig + rod 1 = ONE assembly):** the user settled the
+entry-pitch question — **the rig, string and rod 1 are one rigid piece of
+equipment**: the rig's aim angle IS rod 1's underground angle (collinear), and
+steering ("adjust") happens from rod 2 on within max rod bend. Baked in:
+`plan.rigSetback` is **gone** (was a visual knob, default 1) — the pivot is
+derived, setback = pit depth ÷ tan(entry angle), drawn clamped for scale (the
+label shows string vs rod-1 angles only when the clamp bites, else "rig +
+string @ A°"); `G.entryPitch` returns the single assembly angle + setback (the
+string/rod split is retired); `G.startPlan` models steering as a reachable
+depth **band**: rod 1 fixed at the aim, rods 2..n each with grade within ±cap
+AND change ≤ cap per rod (greedy extremes; reason `kink` = the next rod can't
+be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, and
+`userReason` + user-specific `projected` for the fail text); `computeRods`
+`bendPct` = angle **change** vs the previous rod (rod 1 vs the rig aim),
+`bendOk` covers grade + change, **rod 1 exempt** (follows the rig); the prelim's
+design kink check matches. Banner/PDF wording: "Aim the rig at …", "rig +
+string + rod 1 = one assembly". Build stamp 2026.12.15.6, SW v7, standalone
+rebuilt.
+
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
    (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a
@@ -156,7 +174,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (39 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (52 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -295,12 +313,16 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
   **Diameters are ALWAYS inches** (pipe, reamer, reaming stages, utility ⌀).
   `HB.fmt.dia(v)` → `12"`. `G.inchTo(units, inches)` converts for clearance maths.
 - **Design profile** = a clamped cubic Hermite S-curve (`G.makeDepthFn`). Tangents
-  scaled `0.5×L` and clamped to `±3Δ` so it never wildly overshoots. Angles 0 →
+  full-scale (`1×L`, so rod 1 penetrates a straight tan(angle)×rodLength) and
+  clamped to `±3Δ` so it never wildly overshoots. Angles 0 →
   a clean smoothstep. `G.alongHoleLength` integrates the true curved length
   (longer than the horizontal run); `G.maxDepth` gives the deepest point.
 - **Per-rod percentages** (`G.computeRods`): `borePct` = station ÷ along-hole length
   (completion); `depthPct` = depth ÷ target exit depth; plus variance, inclination,
-  grade, and `bendPct`/`bendOk` (flagged ⚠ if over `plan.maxRodBend`).
+  grade, and `bendPct`/`bendOk` — `bendPct` = the rod's angle **change** vs the
+  previous rod (rod 1 vs the rig aim); flagged ⚠ if the grade or that change
+  exceeds `plan.maxRodBend`. **Rod 1 is exempt** (it follows the rig — one
+  assembly).
 - **Utility crossing** (`G.utilityCover`): user picks **under/over** + a **cover**
   (soil gap). App auto-calcs `requiredBoreDepth` (= depth ± cover by crossing),
   the actual `boreDepth` at that station, `clearance` (= gap − pipe radius), and a
@@ -415,7 +437,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (39 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (52 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
