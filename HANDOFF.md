@@ -140,8 +140,17 @@ RIG** — one continuous polyline from point 0 (rig, ground) straight down at
 the entry angle to the pit floor (that leg = string + rod 1), then the
 S-curve to the exit; the separate rust string line is gone (the curve covers
 it), and `startPlan.recSetback` ("park it ~Y back" in the banner) tells the
-crew where to place the rig for the recommended angle. **The profile datum is
-THE RIG = point 0** — the margin IS the setback, the station axis starts at
+crew where to place the rig for the recommended angle. **MAX RIG SHIFT = 2
+rods** (user's hard rule, "never more"): the rig stays within 2·rodLength of
+the bit → setback = pit ÷ tan(angle) ≤ 2·rodLength → **minimum entry angle =
+atan(pit ÷ 2·rodLength)** — clamped into the `effAngles`/`startPlan` rec
+(`recSetback` never exceeds 2 rods); a user angle below it fails with reason
+`rigshift` (0.05% grade tolerance absorbs angle rounding — the rec itself
+lands a hair under minGrade when rounded to 2dp; banner explains: steepen to
+≥ minAngle or reduce the pit). Supersedes the old level-aim warning. Demo
+bores adjusted to comply (pit 0.8, b2 angle 8°) — a pit ≈ rod-length makes
+the rule + bend cap infeasible (demo used to flag `kink`). **The profile
+datum is THE RIG = point 0** — the margin IS the setback, the station axis starts at
 the rig ("station from rig →"), the bit sits at its setback station, string +
 rod 1 collinear on screen; `G.entryPitch` gains `stringLen`; label `rig 0 @
 ground`, the ONE angle rides the rod-1 label; `G.startPlan` models steering as a reachable
@@ -152,7 +161,7 @@ be placed at all — e.g. 45° aim under an 8% cap — plus `shallow`/`steep`, a
 `bendPct` = angle **change** vs the previous rod (rod 1 vs the rig aim),
 `bendOk` covers grade + change, **rod 1 exempt** (follows the rig); the prelim's
 design kink check matches. Banner/PDF wording: "Aim the rig at …", "rig +
-string + rod 1 = one assembly". Build stamp 2026.12.15.9, SW v10, standalone
+string + rod 1 = one assembly". Build stamp 2026.12.15.10, SW v11, standalone
 rebuilt.
 
 **Agreed pending work (their "#1 and #2"):**

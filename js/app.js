@@ -404,7 +404,7 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.9';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.15.10';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -952,7 +952,7 @@
         operator: 'J. Nguyen',
         status: 'drilling',
         plan: {
-          rodLength: 3, horizontalLength: 140, entryDepth: 2.5, exitDepth: 9,
+          rodLength: 3, horizontalLength: 140, entryDepth: 0.8, exitDepth: 9,
           entryAngle: 8, exitAngle: -8, pipeDiameter: 12, reamerDiameter: 24, maxRodBend: 8,
           product: 'DN315 PE100',
           entryGPS: pt(DEMO_ORIGIN),
@@ -992,8 +992,8 @@
         operator: 'M. Doyle',
         status: 'complete',
         plan: {
-          rodLength: 3, horizontalLength: 95, entryDepth: 3, exitDepth: 7.5,
-          entryAngle: 5, exitAngle: -5, pipeDiameter: 21, reamerDiameter: 30, maxRodBend: 9,
+          rodLength: 3, horizontalLength: 95, entryDepth: 0.8, exitDepth: 7.5,
+          entryAngle: 8, exitAngle: -8, pipeDiameter: 21, reamerDiameter: 30, maxRodBend: 9,
           product: 'DN525 steel casing',
           entryGPS: pt(DEMO_B2_ENTRY),
           exitGPS: pt(DEMO_B2_EXIT)

@@ -518,23 +518,19 @@
     }
     var ep = G.entryPitch(b.plan);
     var pitD = G.num(b.plan.entryDepth, 0);
-    var tail, levelWarn = '';
+    var tail;
     if (pitD <= 0.001) {
       tail = 'no pit \u2014 rig and bit at the same level';
     } else if (isFinite(ep.setback)) {
-      tail = 'the rig sits ~' + HB.fmt.len(ep.setback, b.units, 0) + ' back from the bit (pit \u00F7 tan angle)';
+      tail = 'the rig sits ~' + HB.fmt.len(ep.setback, b.units, 0) + ' back from the bit (pit \u00F7 tan angle; max shift 2 rods = ' + HB.fmt.len(sp.maxShift, b.units, 0) + ')';
     } else {
-      // a level/upward aim can't reach a pit floor — the string must angle down
-      levelWarn = '<div class="bend-warn">\u26A0 The string has to angle down to reach the pit floor (' +
-        HB.fmt.len(pitD, b.units, 1) + ' deep), so the aim can\u2019t be level or upward. Set an entry angle ' +
-        '(e.g. 4\u20138\u00B0 \u2014 the rig then sits pit \u00F7 tan(angle) back), or plan the bore without a pit.</div>';
-      tail = '';
+      tail = '';   // level/upward aim + pit — the rig-shift verdict above calls it out
     }
     check += '<div class="hint" style="margin:6px 0 0">Rig, string and rod 1 are <b>one piece of equipment</b> \u2014 all three sit at <b>' +
       HB.fmt.num(ep.deg, 1) + '\u00B0 (' + HB.fmt.pct(ep.pct, 1) + ' grade)</b>' +
       (tail ? ' \u2014 ' + tail : '') +
       (maxBend2 > 0 ? '; from rod 2 on, each rod may change angle by up to max rod bend (' + HB.fmt.pct(maxBend2, 1) + ')' : '') +
-      '.</div>' + levelWarn;
+      '.</div>';
     host.innerHTML = check + '' +
       '<p class="hint">Target depth at the end of every rod, straight off the design profile. Follow it while drilling; the highlighted row is your next rod. \u201CFrom entry\u201D is the horizontal distance to look for on the surface.</p>' +
       '<div class="table-wrap"><table class="rod-table"><thead><tr>' +
@@ -547,6 +543,11 @@
     var tgt = HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 1);
     var capTxt = HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1);
     var reason = sp.userReason || sp.reason;
+    if (reason === 'rigshift') {
+      var need = sp.userAngle > 0.05 ? G.num(b.plan.entryDepth, 0) * 100 / Math.tan(sp.userAngle * G.DEG) : Infinity;
+      if (!isFinite(need)) return 'is level or upward \u2014 the string must angle down to reach the pit floor, and the rig can only shift 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Set a downward entry angle \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0, or plan without a pit.';
+      return 'is too shallow for the rig \u2014 it would need to sit ~' + HB.fmt.len(need, b.units, 0) + ' back, but the max rig shift is 2 rods (' + HB.fmt.len(sp.maxShift, b.units, 0) + '). Steepen the entry to \u2265 ' + HB.fmt.num(sp.minAngle, 1) + '\u00B0 or reduce the pit depth.';
+    }
     if (reason === 'kink') return 'cannot be steered back \u2014 the next rod would have to change angle by more than the max rod bend of ' + capTxt + ' (rod 1 ends at ' + HB.fmt.len(sp.projected, b.units, 1) + ', the exit pit needs ' + tgt + ').';
     if (reason === 'shallow') return 'is too shallow \u2014 steering within the max rod bend of ' + capTxt + ' only reaches ' + HB.fmt.len(sp.projected, b.units, 1) + ' of the ' + tgt + ' exit pit.';
     return 'is too steep \u2014 the hole cannot climb back to the ' + tgt + ' exit pit within the max rod bend of ' + capTxt + ' (projects to ' + HB.fmt.len(sp.projected, b.units, 1) + ').';
