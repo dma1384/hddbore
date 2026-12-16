@@ -2180,6 +2180,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
+  HB.version = '2026.12.15.2';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -2570,7 +2571,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             'secure: ' + (window.isSecureContext ? 'yes' : 'NO'),
             'standalone: ' + (HB.installState() === 'installed' ? 'yes' : 'no'),
             'service worker: ' + swState,
-            'install prompt: ' + (HB._installEvt ? 'fired' : 'not fired')
+            'install prompt: ' + (HB._installEvt ? 'fired' : 'not fired'),
+            'build: ' + HB.version
           ].join('  \u00B7  ');
         }
         setDiag(navigator.serviceWorker ? '\u2026' : 'unsupported');
@@ -4767,21 +4769,26 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
     svg.push('<text x="' + (X(0) + 3) + '" y="' + (Y(ed) + 14) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
-    // rig at ground level + the string angling down into the pit to the bit
-    svg.push('<line x1="' + (ex - 26) + '" y1="' + (ey - 10) + '" x2="' + ex + '" y2="' + Y(ed) + '" class="rig-string"/>');
-    svg.push('<rect x="' + (ex - 34) + '" y="' + (ey - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
-    svg.push('<text x="' + (ex - 34) + '" y="' + (ey - 21) + '" class="mk-lbl">rig @ ground</text>');
-    // rod 1 goes in at an angle: straight tangent segment from the bit at the
-    // true entry angle (the design curve leaves along it before easing), so
-    // the starting point reads as rig-on-top + first-rod-at-angle
-    var ra = G.effAngles(plan).a0 * Math.PI / 180;
+    // Rig string + rod 1 as ONE straight line at the entry angle: the rig
+    // pivot sits behind the bit at ground level so the string pivot→bit runs
+    // at that angle, and rod 1 continues collinear underground before the
+    // design curve eases away from it.
+    var ea = G.effAngles(plan);
+    var ra = ea.a0 * Math.PI / 180;
+    var tanA = Math.tan(ra);
     var pxUH = X(1) - X(0);
     var pxUV = Y(1) - Y(0);
+    var backU = Math.abs(tanA) > 0.02 ? ed / tanA : 0;
+    backU = Math.min(backU, (total || 0) * 0.5);
+    var pivotX = Math.max(padL + 4, ex - backU * pxUH);
+    svg.push('<line x1="' + pivotX.toFixed(1) + '" y1="' + Y(0).toFixed(1) + '" x2="' + ex + '" y2="' + Y(ed).toFixed(1) + '" class="rig-string"/>');
+    svg.push('<rect x="' + (pivotX - 18) + '" y="' + (Y(0) - 17) + '" width="18" height="10" rx="2" class="rig-box"/>');
+    svg.push('<text x="' + (pivotX - 18) + '" y="' + (Y(0) - 21) + '" class="mk-lbl">rig @ ground</text>');
     var u1 = Math.min(G.rodLength(bore), (total || 0) * 0.25);
     var tx2 = ex + u1 * pxUH;
-    var ty2 = Y(ed) + u1 * Math.tan(ra) * pxUV;
+    var ty2 = Y(ed) + u1 * tanA * pxUV;
     svg.push('<line x1="' + ex.toFixed(1) + '" y1="' + Y(ed).toFixed(1) + '" x2="' + tx2.toFixed(1) + '" y2="' + ty2.toFixed(1) + '" class="rod1-tangent"/>');
-    svg.push('<text x="' + (tx2 + 5).toFixed(1) + '" y="' + (ty2 + 3).toFixed(1) + '" class="mk-lbl">rod 1 @ ' + HB.fmt.angle(G.effAngles(plan).a0) + '</text>');
+    svg.push('<text x="' + (tx2 + 5).toFixed(1) + '" y="' + (ty2 + 3).toFixed(1) + '" class="mk-lbl">rod 1 @ ' + HB.fmt.angle(ea.a0) + '</text>');
     svg.push('<path d="M' + (ex - 6) + ',' + (ey - 9) + ' L' + (ex + 6) + ',' + (ey - 9) + ' L' + ex + ',' + (ey - 1) + ' Z" class="mk-entry"/>');
     svg.push('<text x="' + (ex + 2) + '" y="' + (ey - 13) + '" class="mk-lbl">entry</text>');
     svg.push('<path d="M' + (xx - 6) + ',' + (xy + 9) + ' L' + (xx + 6) + ',' + (xy + 9) + ' L' + xx + ',' + (xy + 1) + ' Z" class="mk-exit"/>');
