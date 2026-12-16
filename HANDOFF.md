@@ -14,9 +14,9 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `b77783f` (working tree clean, **59/59** smoke checks
-green). Build stamp **2026.12.16.17**, service worker **v18**, standalone
-rebuilt (442 KB).
+**State:** committed at `fd21d1b` (working tree clean, **61/61** smoke checks
+green). Build stamp **2026.12.16.18**, service worker **v19**, standalone
+rebuilt (451 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -261,7 +261,28 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-11c
+**Session history (what changed lately, newest first):** round-11d
+**smart entry recommendation + target depth pair** (user: rec "should not
+default to 14.1% — take ALL the bore info and give an angle that makes it to
+the exit"; and targets need feature-depth + required-below options):
+`G.recEntry(plan)` (geom.js) = chord rig→exit (floored at the pit minimum) →
+BINDING SECANT (steepest pit-floor→target line, `why:'target'`) → feasibility
+SEARCH over candidate angles (each candidate builds the REAL TAT design via
+`rodsOverCap` — per-rod grade changes vs maxRodBend with 3% tolerance — and the
+shallowest clean one wins; secant preferred when clean; nothing clean →
+least-violating, `why:'tight'` + banner goes amber). `effAngles` uses it when
+not mid-search (`inRec` recursion guard + single-slot cache keyed by a plan
+signature), so BLANK entry angle, placeholders, Apply-angles, GPS auto-plan,
+the wizard and the prelim banner ALL follow the smart rec (`recAngle/recWhy`).
+startPlan's band verdict judges the flat chord (geometric feasibility) — a
+tight rec must not poison it. Banner gained why-specific sentences.
+**Crossing targets** now take Actual depth at location (`featDepth`) + Min
+depth BELOW it (`below`) → design `depth` = sum, auto-filled live in the form
+(`#tg-feat/#tg-below → #tg-depth`) and enforced on save when feat is given;
+list/profile-tooltip/PDF show `bed X + Y below → design ≥ Z`; targets without
+featDepth keep legacy single-`depth` behaviour (auto-avoid targets unaffected).
+Smoke +2 (61).
+round-11c
 **profile-truth pass** (field feedback: "pit still drawing incorrectly / curve
 not smooth"): (a) the ENTRY PIT IS NOW CUT OUT OF THE GROUND LINE — with a pit
 the surface is drawn as a `path.ground` open excavation from the rig lip down,
@@ -313,7 +334,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (59 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (61 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -611,7 +632,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (59 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (61 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
