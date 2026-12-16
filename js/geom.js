@@ -17,80 +17,141 @@
 
   /* ---------- hermite S-curve depth profile ---------- */
 
-  // Returns f(t) for t in [0,1] giving depth at horizontal fraction t.
+  /* ---------- entry angles + the pit-string minimum (no kink) ---------- */
+
+  // A rig with an entry pit cannot enter the ground flat: the rig, the string
+  // and rod 1 are ONE straight line leaving the rig at the entry angle, so a
+  // flat aim would put the rig infinitely far back. Like BoreWise, a pit
+  // enforces a MINIMUM entry angle (8°): the typed/blank aim is lifted to it,
+  // the rig setback (pit ÷ tan) stays finite, and rig → bit (pit floor) →
+  // rod 1 is always ONE collinear leg — the old "kink at the bit" is gone.
+  var PIT_MIN_DEG = 8;
+
   // Effective entry/exit angles: typed values win; a blank angle means
-  // "follow the recommendation" — the average grade to the exit clamped by
-  // max rod bend, mirrored at the exit. The rig location is DERIVED from the
-  // angle (setback = pit ÷ tan) — point 0 = the rig on the profile.
+  // "follow the recommendation" — the average grade to the exit, floored at
+  // the pit minimum, mirrored at the exit. `lifted` = a typed flat aim was
+  // raised by the pit minimum; `recLift` = the recommendation carries it.
   function effAngles(plan) {
     var d0 = num(plan.entryDepth, 0), d1 = num(plan.exitDepth, 0);
     var L = num(plan.horizontalLength, 0);
     var avg = L > 0 ? ((d1 - d0) / L) * 100 : 0;
-    var recG = avg;    // the entry angle is a FREE input — the bend cap is a
-                       // rod-to-rod change rate, not a limit on the entry
-    var recA = Math.atan(recG / 100) / DEG;
+    var typed = (plan.entryAngle == null || plan.entryAngle === '') ? null : num(plan.entryAngle, 0);
+    var recRaw = Math.atan(avg / 100) / DEG;
+    var recA = (d0 > 0.001 && recRaw < PIT_MIN_DEG) ? PIT_MIN_DEG : recRaw;
+    var a0 = typed == null ? recA : typed;
+    if (d0 > 0.001 && a0 < PIT_MIN_DEG) a0 = PIT_MIN_DEG;
     return {
-      a0: (plan.entryAngle == null || plan.entryAngle === '') ? recA : num(plan.entryAngle, 0),
-      a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0)
+      a0: a0,
+      a1: (plan.exitAngle == null || plan.exitAngle === '') ? -recA : num(plan.exitAngle, 0),
+      recAngle: recA,
+      recGrade: Math.tan(recA * DEG) * 100,
+      lifted: typed != null && a0 > typed + 1e-9,
+      recLift: d0 > 0.001 && recA > recRaw + 1e-9
     };
   }
 
+  /* ---------- design profile: tangent + bend-rate arcs + tangent ---------- */
+
+  // The design is built the way a steerable hole is actually drilled
+  // (BoreWise / classic DWP style), not as one smooth spline:
+  //   straight RAMP at the entry angle (rod 1 stays dead straight) →
+  //   grade TRANSITIONS that change the grade at no more than maxRodBend %
+  //   per rod → straight CRUISE section → transition → straight RAMP into
+  //   the exit at the exit angle.
+  // Crossing targets are knots the profile is laid THROUGH; the knot grade is
+  // the average of the neighbouring secants, so the line stays C1-continuous.
+  // (Replaces the old cubic Hermite, whose 3×|d1−d0| tangent clamp flattened
+  // symmetric bores: a 4-in/4-out ±10° bore drew nearly level.)
   function makeDepthFn(plan) {
     var L = num(plan.horizontalLength, 0) || 1;
-    // The rig sits at ground level angling into the entry pit; the BIT enters
-    // the ground at the pit floor, so the curve starts at the pit depth.
     var d0 = num(plan.entryDepth, 0);
     var d1 = num(plan.exitDepth, 0);
     var ea = effAngles(plan);
-    var a0 = ea.a0 * DEG;
-    var a1 = ea.a1 * DEG;
-    // Control points: entry, any crossing targets (placed by horizontal
-    // fraction), exit — the curve is laid THROUGH every target so required
-    // depths at creeks/rivers/buildings are honoured by the design.
-    var ts = [0], ds = [d0], i;
+    var g0 = Math.tan(ea.a0 * DEG) * 100, g1 = Math.tan(ea.a1 * DEG) * 100;   // % grades
+    var rl = Math.max(num(plan.rodLength, 0), 0.0001);
+    var cap = num(plan.maxRodBend, 0);                 // % grade CHANGE per rod
+    var rate = (cap > 0 ? cap : 10) / rl;              // grade % per unit length
+    var i;
+
+    // knots: bit (pit floor), crossing targets, exit
+    var ts = [0], ds = [d0];
     var tg = (plan.targets || []).slice().sort(function (x, y) { return num(x.horiz, 0) - num(y.horiz, 0); });
     for (i = 0; i < tg.length; i++) {
       var tf = num(tg[i].horiz, 0) / L;
-      if (tf <= 0 || tf >= 1) continue;               // the ends own entry/exit
-      if (tf - ts[ts.length - 1] < 0.01) continue;     // too close to previous
+      if (tf <= 0 || tf >= 1) continue;                 // the ends own entry/exit
+      if (tf - ts[ts.length - 1] < 0.01) continue;      // too close to previous
       ts.push(tf); ds.push(num(tg[i].depth, 0));
     }
     ts.push(1); ds.push(d1);
     var n = ts.length;
-    // Tangents expressed as d(depth)/d(t). Full-scale entry/exit tangents so
-    // rod 1 penetrates a straight tan(entryAngle) × rodLength from the pit
-    // floor; interior tangents average the neighbouring secants (smooth
-    // lay-through); all clamped so the cubic can't overshoot wildly.
-    var delta = d1 - d0;
-    var cap = 3 * Math.abs(delta) || 1;
-    var ms = new Array(n);
-    ms[0] = clampTan(Math.tan(a0) * L, delta, cap);
-    ms[n - 1] = clampTan(Math.tan(a1) * L, delta, cap);
+    var gs = [g0];
     for (i = 1; i < n - 1; i++) {
-      var s1 = (ds[i] - ds[i - 1]) / (ts[i] - ts[i - 1]);
-      var s2 = (ds[i + 1] - ds[i]) / (ts[i + 1] - ts[i]);
-      ms[i] = clampTan((s1 + s2) / 2, ds[i + 1] - ds[i - 1], 3 * Math.abs(ds[i + 1] - ds[i - 1]) || 1);
+      var s1 = (ds[i] - ds[i - 1]) / ((ts[i] - ts[i - 1]) * L) * 100;
+      var s2 = (ds[i + 1] - ds[i]) / ((ts[i + 1] - ts[i]) * L) * 100;
+      gs.push(Math.max(-150, Math.min(150, (s1 + s2) / 2)));
     }
+    gs.push(g1);
+
+    // Solve each knot pair as ramp → transition → hold → transition → ramp.
+    // The hold grade gc is bisected so the section lands EXACTLY on the next
+    // knot depth; transitions compress together when the section is too
+    // short for the full bend rate (the banner warns — the shape still fits).
+    var segs = [];
+    for (var k = 0; k < n - 1; k++) {
+      var segLen = Math.max((ts[k + 1] - ts[k]) * L, 1e-9);
+      var gA = gs[k], gB = gs[k + 1];
+      var rA = k === 0 ? Math.min(rl, segLen * 0.15) : 0;          // rod 1 straight off the rig
+      var rB = k === n - 2 ? Math.min(rl, segLen * 0.15) : 0;      // last rod straight into the exit
+      var shape = function (gc) {
+        var t1 = Math.abs(gc - gA) / rate, t2 = Math.abs(gB - gc) / rate;
+        var avail = Math.max(segLen - rA - rB, 1e-9);
+        if (t1 + t2 > avail) { var a = avail / (t1 + t2); t1 *= a; t2 *= a; }
+        var H = Math.max(segLen - rA - rB - t1 - t2, 0);
+        return { t1: t1, t2: t2, H: H,
+          got: (rA * gA + t1 * (gA + gc) / 2 + H * gc + t2 * (gc + gB) / 2 + rB * gB) / 100 };
+      };
+      var want = ds[k + 1] - ds[k];
+      var lo = -400, hi = 400;
+      for (var it = 0; it < 60; it++) {
+        var mid = (lo + hi) / 2;
+        if (shape(mid).got < want) lo = mid; else hi = mid;
+      }
+      var gc = (lo + hi) / 2, sh = shape(gc);
+      // piecewise grade schedule (linear through transitions); depth = integral
+      var raw = [
+        { len: rA, ga: gA, gb: gA },
+        { len: sh.t1, ga: gA, gb: gc },
+        { len: sh.H, ga: gc, gb: gc },
+        { len: sh.t2, ga: gc, gb: gB },
+        { len: rB, ga: gB, gb: gB }
+      ];
+      var pcs = [], acc = 0, dep = ds[k];
+      for (i = 0; i < raw.length; i++) {
+        if (raw[i].len <= 1e-12) continue;
+        pcs.push({ x: acc, d: dep, p: raw[i] });
+        dep += (raw[i].ga + raw[i].gb) * raw[i].len / 200;
+        acc += raw[i].len;
+      }
+      segs.push({ x: ts[k] * L, len: segLen, d: ds[k], pcs: pcs });
+    }
+
     return function (t) {
       if (t <= 0) return d0;
       if (t >= 1) return d1;
-      var k = 1;
-      while (k < n - 1 && ts[k] < t) k++;
-      var u = (t - ts[k - 1]) / (ts[k] - ts[k - 1] || 1);
-      var u2 = u * u, u3 = u2 * u;
-      var h00 = 2 * u3 - 3 * u2 + 1;
-      var h10 = u3 - 2 * u2 + u;
-      var h01 = -2 * u3 + 3 * u2;
-      var h11 = u3 - u2;
-      return h00 * ds[k - 1] + h10 * ms[k - 1] + h01 * ds[k] + h11 * ms[k];
+      var x = t * L, si = segs.length - 1;
+      for (var j = 0; j < segs.length - 1; j++) if (x < segs[j].x + segs[j].len) { si = j; break; }
+      var seg = segs[si], xi = Math.max(0, Math.min(x - seg.x, seg.len));
+      for (var m = 0; m < seg.pcs.length; m++) {
+        var pc = seg.pcs[m], p = pc.p;
+        if (xi <= pc.x + p.len || m === seg.pcs.length - 1) {
+          var e = Math.max(0, Math.min(xi - pc.x, p.len));
+          var dg = p.gb - p.ga;
+          return pc.d + (p.ga * e + (p.len > 0 ? dg * e * e / (2 * p.len) : 0)) / 100;
+        }
+      }
+      var lp = seg.pcs[seg.pcs.length - 1];
+      return lp.d + (lp.p.ga + lp.p.gb) * lp.p.len / 200;
     };
-  }
-
-  function clampTan(m, delta, cap) {
-    if (cap <= 0) return 0;
-    // keep the tangent from blowing the curve past its endpoints
-    if (Math.abs(m) > cap) m = Math.sign(m) * cap;
-    return m;
   }
 
   // Deepest point of the design profile (useful sanity check).
@@ -305,12 +366,15 @@
     var cap = num(plan.maxRodBend, 0);                 // 0 = off
     var delta = d1 - d0;                               // depth still to gain/lose
     var avgG = L > 0 ? (delta / L) * 100 : 0;          // grade needed on average
-    var recG = avgG;   // the entry angle is a FREE input — the bend cap governs
-                       // rod-to-rod change, not the entry angle
+    // Recommendation = average grade, floored at the 8° pit-string minimum
+    // when a pit exists (a flatter line can't reach the pit floor).
+    var ea = effAngles(plan);
+    var recG = ea.recGrade;
     var res = {
       rods: n, avgGrade: avgG, recGrade: recG,
-      recAngle: Math.atan(recG / 100) / DEG,
+      recAngle: ea.recAngle,
       feasible: true,
+      recLift: ea.recLift, userLift: false,
       userSet: false, userAngle: null, userOk: null, userReason: '',
       projected: d1, reason: ''
     };
@@ -347,8 +411,9 @@
     res.feasible = v0.ok; res.reason = v0.reason; res.projected = v0.projected;
     var ua = plan.entryAngle;
     if (ua != null && ua !== '' && isFinite(parseFloat(ua))) {
-      res.userSet = true; res.userAngle = parseFloat(ua);
-      var v1 = verdict(Math.tan(parseFloat(ua) * DEG) * 100);
+      res.userSet = true; res.userAngle = parseFloat(ua); res.userLift = ea.lifted;
+      // judge the aim that will ACTUALLY drill — the pit minimum lifts a flat entry
+      var v1 = verdict(Math.tan(ea.a0 * DEG) * 100);
       res.userOk = v1.ok;
       res.userReason = v1.ok ? '' : v1.reason;
       // when the rec lands but the user's aim doesn't, report where THEIR aim ends up

@@ -478,7 +478,12 @@
             ? (sp.userOk
               ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim \u2014 rod 1 follows it \u2014 lands in the exit pit.'
               : ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim \u2014 ' + startFailText(sp, b))
-            : '')
+            : '') +
+          (sp.userLift
+            ? ' <b>With a pit the string runs at least 8\u00B0</b> \u2014 your flatter aim is lifted; the drawing places the rig back at the 8\u00B0 setback so rig, string and rod 1 stay one straight line.'
+            : (sp.recLift
+              ? ' <b>8\u00B0 pit-string minimum</b> included in the aim \u2014 a flatter line can\u2019t reach the pit floor.'
+              : ''))
         : '<b>IMPOSSIBLE at max rod bend ' + HB.fmt.pct(G.num(b.plan.maxRodBend, 0), 1) + ':</b> rod-by-rod the hole projects to only ' + HB.fmt.len(sp.projected, b.units, 2) + ', but the exit pit needs ' + HB.fmt.len(G.num(b.plan.exitDepth, 0), b.units, 2) + '.' +
           (sp.userSet ? ' Your ' + HB.fmt.num(sp.userAngle, 1) + '\u00B0 aim fails too.' : '')) +
       '</div>';

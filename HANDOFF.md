@@ -14,29 +14,29 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `24a005a` (working tree clean, 53/53 smoke checks green).
-Build stamp **2026.12.15.12**, service worker **v13**, standalone rebuilt.
+**State:** committed at `a39dc06` (working tree clean, 55/55 smoke checks green).
+Build stamp **2026.12.15.13**, service worker **v14**, standalone rebuilt (433 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
 
-**⚠ TOP OPEN ITEM — the entry "kink" (asked, options offered, answer pending).**
-On a current build the user asked *"why is the curvitur not starting from the
-rig?"* with a screenshot of one of their bores: **entry pit 4 ft = exit cover
-4 ft (flat bore), entry angle blank → recommended 0.0°, rods 10 ft, run 67 ft**.
-The drawing follows the model but reads wrong to them: with a 0° rod 1 and a
-4 ft pit, the string leg (rig → pit floor) descends at ~22° (the setback falls
-back to ~1 rod because tan 0° → infinite setback) and then **kinks at the bit**
-where rod 1 runs flat. Options were offered, awaiting their pick:
-1. the entry angle follows the string geometry whenever a pit exists, so rig +
-   string + rod 1 are collinear — one straight line out of the rig (~22° for
-   that bore, or a shallower pit);
-2. keep current behaviour (the curve leaves the rig at the typed/recommended
-   angle and kinks at the pit floor when they disagree) — they pick a real
-   entry angle;
-3. something else (e.g. don't draw the rig→pit-floor leg as part of the curve).
-Promised but not done: the **"RIG 0 @ GROUND" label collides with the "ground
-surface" caption** at the plot top-left — separate them.
+**✅ THE KINK IS FIXED + THE CURVE REBUILT (round 9 — "try the 1st one").**
+The user approved **option 1**: the entry curve is ALWAYS collinear. Two
+changes landed together:
+1. **8° pit-string minimum (BoreWise-style).** Whenever an entry pit exists,
+   `G.effAngles` lifts any flatter aim (typed OR blank-recommended) to 8°.
+   A 0° aim physically cannot reach a pit floor from the surface, so a flat
+   entry with a pit now becomes one straight 8° line from the rig
+   (setback = pit ÷ tan 8° — finite, e.g. 4 ft pit → rig 28.5 ft back).
+   `startPlan` reports `recLift`/`userLift` and the prelim banner explains the
+   lift. No pit → a level aim is still legal (setback 0, rig = bit).
+2. **Design curve rebuilt as tangent–arc–tangent (TAT)** — see
+   "Current design-curve model" below. The old Hermite's `3×|d1−d0|` tangent
+   clamp FLATTENED symmetric bores (a 4-in/4-out ±10° bore drew ~0.25 ft deep
+   instead of ~7.7 ft) — found and fixed this round; the kink screenshot was
+   the visible symptom, this was the deeper maths bug.
+Also fixed: "rig 0 @ ground" no longer collides with the "ground surface"
+caption (caption moved to the plot's top-right corner).
 
 **Open queue (agreed with the user, in build order):**
 1. Ground profile builder & survey points (terrain along the alignment).
@@ -50,43 +50,67 @@ surface" caption** at the plot top-left — separate them.
 their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
 
 **Open questions parked with the user (answers change maths, not just UI):**
-- The entry-kink question above (options 1/2/3) — the immediate one.
 - Station datum (PARTIALLY answered, round 8): the profile geometry + axis now
   start at the RIG (point 0 = rig at ground; margin = derived setback; axis
   labels = distance from rig). Rod/utility LOG stations still count from the
   soil entry (rod n = n·rodLength — rods-in-hole): deliberate, because rod
   counting shouldn't depend on the rig angle. Full re-datum of the log columns
   is parked — ask if the user wants it after all.
+- Round-9 field check: on a real flat bore with a pit the curve now bulges
+  (descends then rises back to exit depth at the 8° minimum). If they want
+  flatter flat-bore profiles, the lever is a shallower pit or a bigger
+  maxRodBend — confirm they like the new shapes.
 
-**Current entry-geometry model (settled round 8 after several retries — don't
-re-litigate without the user):**
-- **Rig + string + rod 1 = ONE rigid assembly at ONE angle** (the entry angle).
-  There is no separate "string angle".
-- **Entry angle = a free input** (blank = follow the recommendation = average
-  grade to the exit). The bend cap does NOT limit the entry.
-- **maxRodBend = a change RATE per rod**: rod k+1's grade may differ from rod
-  k's by ≤ cap; **rod 1 exempt** (it follows the rig); NO absolute grade cap —
-  a steep entry (25/35/45% grades) is steerable, it just takes more rods to
-  straighten out.
+**Current design-curve model (round 9 — don't re-litigate without the user):**
+`G.makeDepthFn` builds the profile the way a steerable hole is drilled
+(BoreWise / classic-DWP style), NOT a single spline:
+- Per section (entry → crossing targets → exit, targets are knots laid
+  THROUGH at their horiz/depth): **straight ramp at the section start grade →
+  grade TRANSITION changing grade at ≤ maxRodBend % per rod (cap 0 → 10 %/rod
+  default) → straight CRUISE hold → transition → straight ramp into the exit
+  grade**. The hold grade is bisected so each section lands EXACTLY on the
+  next knot depth; transitions compress together when a section is too short
+  for the full rate (banner warns; shape still fits).
+- Rod 1 = a straight ramp of exactly `min(rodLength, 15% of the section)`
+  horizontal (deep bores: a full rod). Knot grades are the secant average of
+  neighbouring sections (clamped ±150 %) → C1-continuous.
+- **The design now honours maxRodBend BY CONSTRUCTION** — per-rod grade change
+  never exceeds the cap (smoke-enforced). The bend cap is a change RATE
+  (round-8 model kept): rod 1 exempt, no absolute grade cap.
+- Entry/exit endpoints exact; `plannedProfile/plannedDepthAtStation/arcTable`
+  API unchanged (all consumers untouched).
+- **Gotcha that bit this round:** interior knot secants must divide by
+  `Δt × L`, not `Δt` — a fraction/length mixup produced 1500 % grades and a
+  wild curve that still hit its knots (which is why knot-only smoke checks
+  passed). Depth-vs-distance probes must happen BETWEEN knots.
+
+**Current entry-geometry model (round 8 + round 9 — don't re-litigate without
+the user):**
+- **Rig + string + rod 1 = ONE rigid assembly at ONE angle** (the entry angle),
+  drawn as ONE collinear leg from the rig — no kink, ever.
+- **Entry angle = a free input** (blank = recommendation = average grade to
+  the exit), **floored at 8° whenever a pit exists** (round-9 pit-string
+  minimum; typed flatter is lifted, banner says so). The bend cap does NOT
+  limit the entry.
 - `G.startPlan` = reachable depth **band** under the change-rate extremes
   (greedy hi/lo grade sequences over rods 2..n); verdict reasons `shallow`/
-  `steep` only, plus `userReason`/`userAngle`/`userOk`/`projected` for the
-  fail text; `computeRods.bendPct` = angle change vs the previous rod; the
-  prelim design check flags per-rod angle changes > cap.
+  `steep` only, plus `userReason`/`userAngle`/`userOk`/`projected` +
+  `recLift`/`userLift` for the banner text; `computeRods.bendPct` = angle
+  change vs the previous rod; the prelim design check flags per-rod angle
+  changes > cap.
 - **Profile**: datum = rig = point 0; station axis "from rig"; the design
   polyline is drawn **starting at the rig** — straight leg at the entry angle
-  down to the pit floor (= string + rod 1), then the S-curve to the exit; rig
-  box label `rig 0 @ ground`; the ONE angle rides the rod-1 label; margin =
-  derived setback (pit ÷ tan angle), fallback margin when the aim is level.
-- **Degenerate case (= the open item above):** level aim (0°, or blank →
-  rec 0) + a real pit → the string leg can't be collinear with a 0° rod 1 →
-  kink at the bit.
-- **Retried and RETRACTED this round — do NOT re-add unprompted:** (a) rig
-  location as an input (setback field + derived-angle readout) — "i dont need
-  rig set location"; (b) MAX RIG SHIFT = 2 rods (min entry angle, `rigshift`
-  verdict, "park it ~Y back") — "remove all the rig setback options and bring
-  back the entry angle option". Demo bores keep the rig-shift-era tweaks
-  (pit 0.8, b2 angle 8°) — harmless.
+  down to the pit floor (= string + rod 1), then the TAT profile to the exit;
+  rig box label `rig 0 @ ground` (top-LEFT), "ground surface" caption top-RIGHT
+  (round-9 collision fix); the ONE angle rides the rod-1 label; margin =
+  derived setback (pit ÷ tan angle) — always finite when a pit exists.
+- **Retried and RETRACTED — do NOT re-add unprompted:** (a) rig location as an
+  input (setback field + derived-angle readout) — "i dont need rig set
+  location"; (b) MAX RIG SHIFT = 2 rods (min entry angle, `rigshift` verdict,
+  "park it ~Y back") — "remove all the rig setback options and bring back the
+  entry angle option". Demo bores keep the rig-shift-era tweaks (pit 0.8, b2
+  angle 8°) — harmless. (The round-9 8° minimum is NOT (b): it's a
+  pit-reachability floor, user-approved as option 1.)
 
 **Field-test round 1 changes (this session):** standalone `file://` can't do
 camera/GPS (not a secure context) — user tests over the LAN https server instead
@@ -187,6 +211,22 @@ the settled state and what NOT to re-add. Banner/PDF wording: "Aim the rig at
 …", "rig + string + rod 1 = one assembly". Build stamp 2026.12.15.12, SW v13,
 standalone rebuilt.
 
+**Field-test round 9 (curve accuracy / BoreWise parity pass — this session):**
+user asked to "make the curve more accurate and match BoreWise" and picked
+option 1 for the entry kink (see the top block). Landed: 8° pit-string minimum
++ collinear rig leg; **TAT design curve** (see "Current design-curve model");
+`startPlan` rec carries the pit minimum (`recGrade`/`recAngle` now floored,
+`recLift`/`userLift` flags) and judges the user's aim AFTER the lift; prelim
+banner gained the pit-minimum sentence; profile margin is the true setback with
+no schematic fallback (8° keeps it finite — the old fallback was the kink);
+"ground surface" caption moved top-right. Two regressions were caught by
+probing the maths, NOT by the old guards (lesson: check depths BETWEEN knots,
+not just at them): the `3|Δ|` tangent clamp flattening symmetric bores, and a
+secant units mixup (Δt vs Δt·L) in the new knot grades. Smoke updated: rec-
+minimum expectation, rod-1 penetration now `rodLength × sin(effAngle)` at
+×0.95 (along-hole truth), + guards "TAT design curve" and "entry pit enforces
+the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
+
 **Agreed pending work (their "#1 and #2"):**
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
    (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a
@@ -219,7 +259,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (53 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (55 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -277,7 +317,7 @@ npm run build:single # just the single-file build → hddbore-standalone.html
 index.html            app shell (loads vendor/leaflet, tesseract CDN, js/*)
 styles.css            all styling (incl. print/PDF report + dark theme)
 manifest.webmanifest  PWA manifest (id, standalone, PNG any/maskable icons)
-sw.js                 service worker (v13) — network-first + tile cache-first,
+sw.js                 service worker (v14) — network-first + tile cache-first,
                       self-healing precache on activate, offline floor page,
                       auto-reload on update
 icon.svg              app icon (vector source of truth)
@@ -360,15 +400,17 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 - **Units:** lengths are m **or** ft (global default + per-bore override).
   **Diameters are ALWAYS inches** (pipe, reamer, reaming stages, utility ⌀).
   `HB.fmt.dia(v)` → `12"`. `G.inchTo(units, inches)` converts for clearance maths.
-- **Design profile** = a clamped cubic Hermite S-curve (`G.makeDepthFn`). Tangents
-  full-scale (`1×L`, so rod 1 penetrates a straight tan(angle)×rodLength) and
-  clamped to `±3Δ` so it never wildly overshoots. Angles 0 →
-  a clean smoothstep. `G.alongHoleLength` integrates the true curved length
-  (longer than the horizontal run); `G.maxDepth` gives the deepest point.
+- **Design profile** = a **tangent–arc–tangent (TAT) profile** (`G.makeDepthFn`,
+  round 9): straight ramps + grade transitions limited to `maxRodBend` % per
+  rod + straight cruise, laid through crossing-target knots (see
+  "Current design-curve model" under Where we left off). Endpoints are exact
+  and the design obeys the bend cap by construction. `G.alongHoleLength`
+  integrates the true curved length (longer than the horizontal run);
+  `G.maxDepth` gives the deepest point.
 - **Entry geometry** = see "Current entry-geometry model" under Where we left
-  off: rig + string + rod 1 one assembly at one angle; entry angle a free
-  input (blank = recommendation); bend cap = per-rod change rate; profile
-  datum = the rig (point 0), curve drawn starting at the rig.
+  off: rig + string + rod 1 one assembly at one angle, drawn collinear;
+  entry angle a free input (blank = recommendation) floored at 8° when a pit
+  exists; profile datum = the rig (point 0), curve drawn starting at the rig.
 - **Per-rod percentages** (`G.computeRods`): `borePct` = station ÷ along-hole length
   (completion); `depthPct` = depth ÷ target exit depth; plus variance, inclination,
   grade, and `bendPct`/`bendOk` — `bendPct` = the rod's angle **change** vs the
@@ -484,12 +526,22 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
    (selfsigned `altNames` placement), a cert whose IP list went stale when the
    LAN changed (now auto-regenerates via `.cert/ips.json`), and a leaf acting as
    its own anchor (now a real CA→leaf chain). See "Run & test" gotchas.
+9. **Design curve flattened symmetric bores (round 9)** — the old Hermite's
+   `3×|d1−d0|` tangent clamp collapsed to ~nothing when entry and exit depths
+   were equal, so a ±10° flat-in/flat-out bore drew nearly level (4.25 ft max
+   instead of ~7.7 ft). Fixed by the TAT rebuild. **Lesson: probe the curve
+   between knots, not just at entry/exit/knots** — the pre-existing knot-based
+   guards all passed while the curve was wrong.
+10. **Knot-secant units (round 9)** — dividing Δdepth by the horizontal
+   FRACTION (Δt) instead of Δt×L made interior knot grades ~100× too steep;
+   the curve still passed exactly through its knots, so only a between-knots
+   depth probe caught it.
 
 ---
 
 ## Testing
 
-`test/smoke.js` (53 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (55 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
@@ -544,8 +596,20 @@ change** — it's the safety net.
 
 - **Git repo** in this folder — history: `cb7d2cd` (initial app) → `9b93965`
   (PDF map, schedule, theme, PWA/install/cert, standalone build) → `7f323ea`
-  (round-7 close-out) → `24a005a` (round-8 entry-geometry model).
+  (round-7 close-out) → `24a005a` (round-8 entry-geometry model) → round-9
+  curve rebuild (TAT + 8° pit minimum).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
 - `node_modules` is dev-only (jsdom, selfsigned, node-forge) — recreate with `npm install`.
+
+---
+
+## Standing instructions from the user (every session)
+
+1. **Read this HANDOFF first** if it isn't already loaded.
+2. **Load/serve the app**: check `:8443` is listening (`netstat -ano | grep :8443
+   | grep LISTEN`); if not, relaunch detached (`nohup npm start > server.log 2>&1 &`)
+   and give the user the printed URL(s).
+3. **Update this HANDOFF every time** before finishing: state/build-stamp/SW
+   version, what changed, decisions + retracted experiments, smoke count.

@@ -246,10 +246,12 @@ ok('entry-angle feasibility maths', () => {
   const sp = G.startPlan(b);
   const d0 = G.num(b.plan.entryDepth, 0), d1 = G.num(b.plan.exitDepth, 0);
   const L = G.num(b.plan.horizontalLength, 0);
-  const wantG = ((d1 - d0) / L) * 100;                 // entry angle is a free input
+  const wantG = ((d1 - d0) / L) * 100;                 // average grade to the exit
+  // recommendation = average grade, floored at the 8° pit-string minimum
+  const wantRecA = Math.max(Math.atan(wantG / 100) / G.DEG, d0 > 0.001 ? 8 : Math.atan(wantG / 100) / G.DEG);
   if (!sp.feasible) throw new Error('demo bore should be feasible: ' + JSON.stringify(sp));
-  if (Math.abs(sp.recGrade - wantG) > 1e-9) throw new Error('rec grade ' + sp.recGrade + ' != ' + wantG);
-  if (Math.abs(sp.recAngle - Math.atan(wantG / 100) / G.DEG) > 1e-9) throw new Error('rec angle mismatch');
+  if (Math.abs(sp.recAngle - wantRecA) > 1e-9) throw new Error('rec angle ' + sp.recAngle + ' != ' + wantRecA);
+  if (Math.abs(sp.recGrade - Math.tan(wantRecA * G.DEG) * 100) > 1e-6) throw new Error('rec grade mismatch: ' + sp.recGrade);
   // the bend cap is a CHANGE RATE on the rods — a steep entry is allowed,
   // it just takes more rods to straighten out
   b.plan.entryAngle = 45;
@@ -311,13 +313,16 @@ ok('prelim shows rig row + pitch column + straight rod-1 penetration', () => {
   if (!tbl) throw new Error('no schedule table');
   if (tbl.querySelector('thead').textContent.indexOf('Pitch') < 0) throw new Error('no pitch column');
   if (!tbl.querySelector('.row-rig')) throw new Error('no rig reference row');
-  // rod 1 must penetrate ~a straight tan(angle) × rodLength from the pit floor,
-  // not half of it (regression: half-scale entry tangent)
+  // rod 1 must penetrate a STRAIGHT ramp at the effective entry angle — the
+  // pumped rod travels rodLength along the string angle (regression: the old
+  // half-scale Hermite tangent, then the clamp that flattened symmetric bores)
   b.plan.entryAngle = 5;
+  const effPen = G.effAngles(b.plan).a0;    // the pit lifts a 5° aim to the 8° minimum
+  if (Math.abs(effPen - 8) > 1e-9) throw new Error('pit minimum should lift a 5° aim to 8°, got ' + effPen);
   const r1 = G.computeRods(b)[0];
-  const straight = Math.tan(5 * Math.PI / 180) * G.rodLength(b);
+  const straight = Math.sin(effPen * Math.PI / 180) * G.rodLength(b);
   const pen = r1.planned - G.num(b.plan.entryDepth, 0);
-  if (!(pen > straight * 0.7)) throw new Error('rod-1 penetration ' + pen + ' too short vs straight ' + straight);
+  if (!(pen > straight * 0.95)) throw new Error('rod-1 penetration ' + pen + ' too short vs straight ' + straight);
   b.plan.entryAngle = 0;
 });
 
@@ -490,6 +495,42 @@ ok('rig + rod 1 are one assembly at the entry angle', () => {
   const p2 = { rodLength: 10, entryDepth: 4, entryAngle: null, exitDepth: 8, horizontalLength: 100, maxRodBend: 8 };
   const ep2 = G.entryPitch(p2);
   if (Math.abs(ep2.deg - G.effAngles(p2).a0) > 1e-9) throw new Error('blank aim should follow the recommendation');
+});
+
+ok('TAT design curve: straight ramps + bend-rate transitions (BoreWise-style)', () => {
+  // symmetric in/out bore must BULGE (regression: the old Hermite tangent
+  // clamp 3×|d1−d0| drew a flat-in/flat-out ±10° bore almost level)
+  const plan = { rodLength: 10, horizontalLength: 67, entryDepth: 4, exitDepth: 4, entryAngle: 10, exitAngle: -10, maxRodBend: 8 };
+  const f = G.makeDepthFn(plan);
+  if (!(f(0.5) > 7)) throw new Error('symmetric ±10° bore should bulge deep, got mid ' + f(0.5));
+  if (Math.abs(f(0) - 4) > 1e-9 || Math.abs(f(1) - 4) > 1e-9) throw new Error('endpoints moved');
+  // rod 1 penetrates a STRAIGHT ramp at the entry angle (horizontal probe)
+  const pen = f(10 / 67) - 4, straight = Math.tan(10 * Math.PI / 180) * 10;
+  if (Math.abs(pen - straight) > 1e-6) throw new Error('rod-1 ramp ' + pen + ' != straight ' + straight);
+  // the design never changes grade faster than the cap (change-rate, %/rod)
+  let prevG = Math.tan(10 * Math.PI / 180) * 100, worst = 0;
+  for (let n = 2; n <= 7; n++) {
+    const g = (G.plannedDepthAtStation(plan, n * 10) - G.plannedDepthAtStation(plan, (n - 1) * 10)) / 10 * 100;
+    worst = Math.max(worst, Math.abs(g - prevG)); prevG = g;
+  }
+  if (worst > 8.2) throw new Error('design exceeds the bend change-rate: ' + worst);
+});
+
+ok('entry pit enforces the 8° collinear string (kink fix)', () => {
+  const base = { rodLength: 10, horizontalLength: 67, entryDepth: 4, exitDepth: 4 };
+  const blank = G.effAngles(Object.assign({}, base, { entryAngle: null }));
+  if (Math.abs(blank.a0 - 8) > 1e-9) throw new Error('blank aim + pit should aim 8°, got ' + blank.a0);
+  const flat = G.effAngles(Object.assign({}, base, { entryAngle: 0 }));
+  if (Math.abs(flat.a0 - 8) > 1e-9 || !flat.lifted) throw new Error('a flat aim with a pit must lift to 8°');
+  const steep = G.effAngles(Object.assign({}, base, { entryAngle: 15 }));
+  if (Math.abs(steep.a0 - 15) > 1e-9 || steep.lifted) throw new Error('a 15° aim must stay 15°');
+  const noPit = G.effAngles(Object.assign({}, base, { entryDepth: 0, entryAngle: 0 }));
+  if (Math.abs(noPit.a0) > 1e-9 || noPit.lifted) throw new Error('no pit — a level aim is legal');
+  // the rig setback stays FINITE → rig → bit → rod 1 is one straight leg
+  const ep = G.entryPitch(Object.assign({}, base, { entryAngle: 0 }));
+  if (!(ep.setback > 28 && ep.setback < 29)) throw new Error('rig setback should be 4/tan(8°) ≈ 28.5, got ' + ep.setback);
+  const sp = G.startPlan({ units: 'ft', plan: Object.assign({}, base, { maxRodBend: 8 }) });
+  if (!(sp.recAngle >= 8 - 1e-9 && sp.recLift)) throw new Error('startPlan rec must carry the pit minimum');
 });
 
 ok('design curve starts at the rig (point 0)', () => {

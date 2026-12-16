@@ -53,15 +53,16 @@
     // POINT 0 = THE RIG. The rig, string and rod 1 are one straight line: the
     // margin IS the true setback (pit ÷ tan aim), so the station axis starts
     // at the rig, the bit sits at its true station, and string + rod 1 are
-    // genuinely collinear on screen. Level aim (setback infinite) falls back
-    // to a small schematic margin — the banner already warns a level aim
-    // can't reach a pit floor; no pit → setback 0 → rig and bit coincide.
+    // genuinely collinear on screen. The 8° pit-string minimum in geom.js
+    // keeps that setback finite whenever a pit exists — the rig→bit leg can
+    // no longer kink at the bit. No pit → setback 0 → rig and bit coincide.
     var ea = G.effAngles(plan);
     var ra = ea.a0 * Math.PI / 180;
-    var sbTrue = ra > 0.002 ? G.num(plan.entryDepth, 0) / Math.tan(ra) : Infinity;
-    var rigM = G.num(plan.entryDepth, 0) > 0.001
-      ? (isFinite(sbTrue) ? sbTrue : Math.max(G.rodLength(bore), total * 0.05))
-      : 0;
+    var rigM = 0;
+    if (G.num(plan.entryDepth, 0) > 0.001) {
+      var sbTrue = G.num(plan.entryDepth, 0) / Math.tan(Math.max(ra, 0.01));
+      rigM = isFinite(sbTrue) && sbTrue > 0 ? sbTrue : G.rodLength(bore);
+    }
     var X = function (station) { return padL + ((station + rigM) / (total + rigM)) * plotW; };
     var Y = function (depth) { return padT + (depth / maxD) * plotH; };
     var invX = function (px) { return ((px - padL) / plotW) * (total + rigM) - rigM; };
@@ -114,7 +115,7 @@
     // collide with the "ground surface" caption
     svg.push('<text class="axl" text-anchor="middle" transform="rotate(-90 13 ' + (padT + plotH / 2) + ')" x="13" y="' + (padT + plotH / 2) + '">depth ' + HB.unitLabel(u) + '</text>');
     svg.push('<text x="' + (padL + plotW) + '" y="' + (padT + plotH + 30) + '" class="axl" text-anchor="end">station from rig ' + HB.unitLabel(u) + ' \u2192</text>');
-    svg.push('<text x="' + (padL + 4) + '" y="' + (padT - 16) + '" class="ground-lbl">ground surface</text>');
+    svg.push('<text x="' + (padL + plotW) + '" y="' + (padT - 16) + '" class="ground-lbl" text-anchor="end">ground surface</text>');
 
     // ground line
     svg.push('<line x1="' + padL + '" y1="' + padT + '" x2="' + (padL + plotW) + '" y2="' + padT + '" class="ground"/>');
