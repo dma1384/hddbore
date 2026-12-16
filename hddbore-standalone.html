@@ -2322,7 +2322,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.15.14';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.15';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -4944,14 +4944,18 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       svg.push('<circle cx="' + rx + '" cy="' + ry + '" r="' + (sel ? 5 : 3.6) + '" class="rod-dot" data-rod="' + r.n + '"><title>Rod ' + r.n + ' \u00B7 ' + HB.fmt.len(r.n * G.rodLength(bore), u, 1) + ' \u00B7 depth ' + HB.fmt.len(r.depth, u, 2) + '</title></circle>');
     });
 
-    // entry pit (dug void) at the bit, rig at ground level at station 0
+    // entry pit (dug void) on the RIG side of the bit — the string swings
+    // through open air and the bit breaks into UNDISTURBED ground at the pit's
+    // far (right) wall, so the void is drawn from station (sl − pitW) to sl
+    // and the entry marker sits at the pit's right edge. Rig at ground, stn 0.
     var ex = X(sl), ey = Y(0);        // bit sits at station stringLen
     var ed = G.num(plan.entryDepth, 0);
-    var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2);
-    svg.push('<rect x="' + X(sl) + '" y="' + Y(0) + '" width="' + (X(sl + pitW) - X(sl)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
-    // label right of the pit at ground level — below the pit floor is where the
-    // rod-1 tangent, its label and prelim ring 1 all live (collision zone)
-    svg.push('<text x="' + (X(sl + pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
+    var pitW = Math.min(Math.max(G.rodLength(bore), total * 0.03), total * 0.2, sl);
+    svg.push('<rect x="' + X(sl - pitW) + '" y="' + Y(0) + '" width="' + (X(sl) - X(sl - pitW)) + '" height="' + (Y(ed) - Y(0)) + '" class="pit"/>');
+    // label inside the void at ground level (left edge) — right of the entry
+    // point is the rod-1 tangent label + prelim ring 1 zone (collision zone),
+    // and it would read as if the ground ahead of the bit were open.
+    svg.push('<text x="' + (X(sl - pitW) + 4).toFixed(1) + '" y="' + (Y(0) + 13).toFixed(1) + '" class="mk-lbl">entry pit</text>');
     var xx = X(total), xy = Y(G.num(plan.exitDepth, 0));
     svg.push('<circle cx="' + ex + '" cy="' + Y(ed) + '" r="3.5" class="mk-entry"/>');
     // Rig + rod 1: one assembly at the entry angle. The design curve above
