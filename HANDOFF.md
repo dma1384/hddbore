@@ -14,8 +14,8 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `2d86da7` (working tree clean, **66/66** smoke checks
-green). Build stamp **2026.12.16.22**, service worker **v23**, standalone
+**State:** committed at `1eba875` (working tree clean, **66/66** smoke checks
+green). Build stamp **2026.12.16.23**, service worker **v24**, standalone
 rebuilt (462 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
@@ -284,6 +284,8 @@ buttons on both panels.
 plan / GPS positions / crossing targets / utilities). Bore plan starts open
 only on an untouched bore (no manual run + no GPS), GPS open while either
 survey point is missing, the other two open only when their list is empty.
+**SUPERSEDED same round (user rule): ALL dropdowns always start CLOSED —
+no auto-open even on empty data; keep it that way.**
 (c) **GPS accuracy: `HB.geoBest(cb)`** (app.js) — every pin button (plan
 entry/exit, utilities add+edit, targets, wizard ×3, grabGPS) now samples
 `watchPosition` for up to 4.5 s, keeps fixes near the best accuracy seen and
@@ -785,9 +787,9 @@ change** — it's the safety net.
   (round-11c pit cut-out + arc sampling + smooth actual path) → `fd21d1b`
   (round-11d smart entry rec + target depth pair) → `1d1973c` (round-11e
   steering at the pit wall; HANDOFF close-outs on top) → `b304dea` (round-12
-  wizard run fix + clearance windows + dropdown add-forms) → `2d86da7`
-  (round-13 Crossings tab + dropdown-ised plan/GPS panels + geoBest GPS +
-  strict Echo-style OCR).
+  wizard run fix + clearance windows + dropdown add-forms) → `2d86da7` (round-13 Crossings tab + dropdown-ised plan/GPS panels + geoBest GPS +
+  strict Echo-style OCR) → `1eba875` (all dropdowns closed by default —
+  standing user rule, no auto-open even on empty data).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
