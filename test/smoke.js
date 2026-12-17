@@ -846,10 +846,9 @@ ok('crossing-targets + utilities sections are whole-section dropdowns on the pla
   const td = drops[2], ud = drops[3];
   if (!td.querySelector('#tg-name') || !td.querySelector('#tg-list')) throw new Error('target section must contain list + add-form inside the fold');
   if (!ud.querySelector('#ut-name') || !ud.querySelector('#ut-list')) throw new Error('utilities section must contain list + add-form inside the fold');
-  if ((bore.plan.targets || []).length && td.hasAttribute('open')) throw new Error('target section should start collapsed when targets exist');
-  if ((bore.utilities || []).length && ud.hasAttribute('open')) throw new Error('utilities section should start collapsed when crossings exist');
-  if (bore.plan.entryGPS && drops[1].hasAttribute('open')) throw new Error('GPS section should collapse once both survey points are known');
-  if (drops[0].hasAttribute('open')) throw new Error('bore plan section should collapse once the plan is set');
+  drops.forEach(function (dd, k) {
+    if (dd.hasAttribute('open')) throw new Error('dropdown section ' + k + ' must start CLOSED by default');
+  });
   // opening it and adding must refresh IN PLACE (dropdown stays open, no re-render)
   ud.setAttribute('open', '');
   const uCount = (bore.utilities || []).length;

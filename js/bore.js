@@ -168,7 +168,7 @@
     body.innerHTML = '' +
       '<div class="tab-grid">' +
         '<div class="panel">' +
-          '<details class="add-drop"' + (!b.plan._runManual && !b.plan.entryGPS && !b.plan.exitGPS ? ' open' : '') + '><summary>Bore plan</summary><div class="add-body">' +
+          '<details class="add-drop"><summary>Bore plan</summary><div class="add-body">' +
           '<div class="grid2">' +
             planNum('Rod length', 'rodLength', b, 0.01) +
             planNum('Run length (horizontal)', 'horizontalLength', b, 1) +
@@ -195,7 +195,7 @@
         '</div>' +
 
         '<div class="panel">' +
-          '<details class="add-drop"' + (b.plan.entryGPS && b.plan.exitGPS ? '' : ' open') + '><summary>GPS positions \u2014 entry & exit</summary><div class="add-body">' +
+          '<details class="add-drop"><summary>GPS positions \u2014 entry & exit</summary><div class="add-body">' +
           '<div class="gps-row">' +
             '<div class="gps-cell"><b>Entry</b>' +
               '<div class="grid2" style="margin:4px 0">' +
@@ -227,7 +227,7 @@
         '</div>' +
 
         '<div class="panel">' +
-          '<details class="add-drop"' + ((b.plan.targets || []).length ? '' : ' open') + '>' +
+          '<details class="add-drop">' +
           '<summary>Crossing targets \u2014 creeks, rivers, buildings\u2026 <span class="pill" id="tg-pill">' + (b.plan.targets || []).length + '</span></summary>' +
           '<div class="add-body">' +
           '<div id="tg-list"></div>' +
@@ -257,7 +257,7 @@
         '</div>' +
 
         '<div class="panel">' +
-          '<details class="add-drop"' + ((b.utilities || []).length ? '' : ' open') + '>' +
+          '<details class="add-drop">' +
           '<summary>Utilities \u2014 pipes, cables, crossings <span class="pill" id="ut-pill">' + (b.utilities || []).length + '</span></summary>' +
           '<div class="add-body">' +
           '<div id="ut-list"></div>' +
