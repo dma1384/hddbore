@@ -14,9 +14,9 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `1d1973c` (working tree clean, **61/61** smoke checks
-green). Build stamp **2026.12.16.19**, service worker **v20**, standalone
-rebuilt (452 KB).
+**State:** committed at `b304dea` (working tree clean, **64/64** smoke checks
+green). Build stamp **2026.12.16.20**, service worker **v21**, standalone
+rebuilt (455 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -272,7 +272,33 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-11e
+**Session history (what changed lately, newest first):** round-12
+**field-feedback triple** (user-reported, all three smoke-guarded):
+(a) **assisted-plan run length now reaches the bore plan** — wizard `runLen()`
+read the LIVE `#as-run` input only, but steps re-render, so by Create-time the
+input was gone and the bore silently got GPS-distance-or-0; it now reads the
+`saved` capture first (same pattern as `numv`), and a hand-typed run sets
+`plan._runManual` so plan-tab GPS auto-plan won't clobber it.
+(b) **utility alert-radius clearance windows on the profile** (BoreWise
+"Utility Clearance Window" parity — user screenshot): any utility with
+`radius > 0` draws a red-rimmed `ellipse.ut-window` centred on its
+station+depth — a TRUE circle of the radius in ground units, so the profile's
+unequal x/y scales stretch it into the tall window ellipse; fill deepens
+(+`.hit`) when `utilityProximity` says the path is inside, tooltip shows the
+separation, and a legend chip sits top-left (non-compact only). Radius 0 =
+nothing drawn.
+(c) **crossing-target and utility add-forms are dropdowns** — both long
+always-open forms now live in `<details class="add-drop">` accordions
+(collapsible summary + chevron, padded `.add-body`); they start COLLAPSED when
+items exist and open when the list is empty; the target list moved ABOVE its
+form, the target how-to hint stays visible outside the fold. All field ids
+unchanged so existing wiring/tests are untouched.
+Also: demo seeds carry `_demo:true` and the geo-anchor smoke check is scoped to
+demo bores (a GPS-less wizard bore used to trip it); modal-fade wait added to
+the new wizard test (two `#modal-root`s = stale-body assertions — same
+250 ms gotcha as the delete test). Build stamp 2026.12.16.20, SW v21,
+standalone 455 KB. Smoke 61→64.
+round-11e
 **steering starts at the pit wall** (field rule: "rod bend can start as soon
 as the rod exits the entry pit — bend was starting ~2 rods late"): the TAT
 model's end ramps are GONE — `rA` (a full straight rod after the bit — the
@@ -363,7 +389,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (61 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (64 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -421,7 +447,7 @@ npm run build:single # just the single-file build → hddbore-standalone.html
 index.html            app shell (loads vendor/leaflet, tesseract CDN, js/*)
 styles.css            all styling (incl. print/PDF report + dark theme)
 manifest.webmanifest  PWA manifest (id, standalone, PNG any/maskable icons)
-sw.js                 service worker (v15) — network-first + tile cache-first,
+sw.js                 service worker (v21) — network-first + tile cache-first,
                       self-healing precache on activate, offline floor page,
                       auto-reload on update
 icon.svg              app icon (vector source of truth)
@@ -661,7 +687,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (61 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (64 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
@@ -721,7 +747,8 @@ change** — it's the safety net.
   stations) → `607e6fe` (round-11 pit side + setback lever) → `b77783f`
   (round-11c pit cut-out + arc sampling + smooth actual path) → `fd21d1b`
   (round-11d smart entry rec + target depth pair) → `1d1973c` (round-11e
-  steering at the pit wall; HANDOFF close-outs on top).
+  steering at the pit wall; HANDOFF close-outs on top) → `b304dea` (round-12
+  wizard run fix + clearance windows + dropdown add-forms).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
