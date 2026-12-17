@@ -84,6 +84,11 @@ their Setup Assist equivalent is now the **Assisted plan** wizard in this app.)
   want a straight breakout for pullback)? Current model bends continuously to
   the exit (`rB = 0`); restoring an exit-side-only ramp is one line in
   `makeDepthFn` if they ask.
+- **Round-13 field-check (asked, unanswered):** OCR on a REAL Echo 505X photo
+  must pick `9' 9"` (sonde depth = LAST ft-in column) — not `29' 1"` (distance)
+  or `9' 0"` (target). If it prefers the wrong column in real use, the pick
+  rule in `parseLocator` flips in one line. (The face-photo false-fill is
+  fixed and smoke-guarded; Tesseract itself only runs on-device.)
 - **Round-11d (asked, unanswered):** when the recommendation rides a crossing
   secant (e.g. 10.4°), should the blank exit angle keep mirroring it (−10.4°)
   or get its own chord-based value? Current: mirrors (effAngles default).
@@ -484,7 +489,7 @@ npm run build:single # just the single-file build → hddbore-standalone.html
 index.html            app shell (loads vendor/leaflet, tesseract CDN, js/*)
 styles.css            all styling (incl. print/PDF report + dark theme)
 manifest.webmanifest  PWA manifest (id, standalone, PNG any/maskable icons)
-sw.js                 service worker (v21) — network-first + tile cache-first,
+sw.js                 service worker (v24) — network-first + tile cache-first,
                       self-healing precache on activate, offline floor page,
                       auto-reload on update
 icon.svg              app icon (vector source of truth)
@@ -766,8 +771,9 @@ change** — it's the safety net.
 ## Ideas / next steps (not started)
 
 - **#1 / #2 from "Where we left off"** — standalone hand-out polish + GitHub Pages.
-- Triage real-world field-test feedback (camera OCR on real locator screens is
-  the big unknown; also GPS accuracy on site vs the demo geo-anchor).
+- Triage real-world field-test feedback. **First locator photos received**
+  (DCI Echo 505X — parser modelled on them round 13); next: more real shots
+  to fine-tune rod-log OCR, and GPS accuracy on site vs `geoBest` sampling.
 - PDF: company/logo header + signature line.
 - Reaming stages tied to specific rods ("rod 18 = where pre-ream 2 finished").
 - Mud entries surfaced on the profile/map, or a per-rod "losses" flag inline.
