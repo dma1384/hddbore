@@ -14,9 +14,9 @@ Vanilla JS, no build step, no framework.
 
 ## Where we left off (read this before anything else)
 
-**State:** committed at `b304dea` (working tree clean, **64/64** smoke checks
-green). Build stamp **2026.12.16.20**, service worker **v21**, standalone
-rebuilt (455 KB).
+**State:** committed at `2d86da7` (working tree clean, **66/66** smoke checks
+green). Build stamp **2026.12.16.22**, service worker **v23**, standalone
+rebuilt (462 KB).
 The user is doing **real-world field testing** between sessions; their feedback
 drags into the ideas list below. The round-by-round session log below records
 every change; the open queue is right under it.
@@ -210,7 +210,8 @@ map **edit mode** (✏ Move points — drag entry/exit/utility, stations re-meas
 on drop). **811/One Call ticket** field (header + PDF). **Angle readout toggle**
 (settings, percent-first default): every angle input/readout converts via
 `HB.degToPct`/`HB.pctToDeg`; storage stays degrees. **GPS accuracy**: all pins
-use `HB.geoOpts()` (highAccuracy, maximumAge 0); accuracy captured (`acc`) and
+use `HB.geoBest()` (round 13: watchPosition sampling + best-fix averaging,
+built on `HB.geoOpts()` highAccuracy/maximumAge 0); accuracy captured (`acc`) and
 shown ±X m; weak-fix (>10 m) warning; 6-dp coords; ⟳ re-measure action on pinned
 utilities. **Crossing targets** (creek/river/building): `plan.targets` via-points
 laid THROUGH by a multi-control Hermite `makeDepthFn` (entry/exit angles at the
@@ -272,7 +273,41 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
    offline SW and share-link all work; the LAN cert story below stops mattering.
    No `gh` CLI in this workspace — the Pages toggle is a manual click.
 
-**Session history (what changed lately, newest first):** round-12
+**Session history (what changed lately, newest first):** round-13
+**field-feedback five** (user's phone round):
+(a) **Utilities tab renamed CROSSINGS** (route key `utilities` unchanged) and
+now ALSO lists the creek/feature crossing targets (`#tg-list2`,
+`renderTargetList` reused, live ✕ delete wired on that tab) + jump-to-plan
+buttons on both panels.
+(b) **Bore plan + GPS positions are dropdown sections on the plan tab** (same
+`details.add-drop` pattern) — the plan tab is now FOUR stacked dropdowns (Bore
+plan / GPS positions / crossing targets / utilities). Bore plan starts open
+only on an untouched bore (no manual run + no GPS), GPS open while either
+survey point is missing, the other two open only when their list is empty.
+(c) **GPS accuracy: `HB.geoBest(cb)`** (app.js) — every pin button (plan
+entry/exit, utilities add+edit, targets, wizard ×3, grabGPS) now samples
+`watchPosition` for up to 4.5 s, keeps fixes near the best accuracy seen and
+AVERAGES them (kills single-fix jitter), early-exits on a ≤4 m fix, and falls
+back to one `getCurrentPosition` if watch is unavailable (jsdom stub has no
+watch → sync fallback keeps tests instant). Callback receives a geolocation-
+shaped `{coords:{latitude,longitude,accuracy}}` or null (guard toasts "No GPS
+fix"). Map locate-dot stays single-shot.
+(d) **OCR rebuilt strict** (the face-photo complaint — depth/angle got filled
+from a face): `parseLocator(text, conf)` only accepts a REAL locator signal —
+DEPTH/ANGLE/ROD labels, feet-and-inches values, or a % pitch — otherwise it
+returns `null` and `runOcrFill` shows "No locator readings on that photo"
+instead of guessing. Modelled on the user's **DCI Echo 505X** field photo
+(`20261207_172507.jpg`): columns are ft-in `9' 0" / 29' 1" / 9' 9"` read
+ground→down (target, distance, **sonde depth = LAST ft-in value**) + pitch as
+`-2.6%` (% grade → degrees via atan); `°F` temperature, clock and signal
+digits are stripped from chip candidates. Gotchas: the feet-mark char class
+must NOT include `.` (ate "2.6%" as 2'6"); confidence <30 rejects; a ±90°
+canvas **rotation retry** handles sideways one-hand shots (`rotURL`, null in
+jsdom → skipped). Parser exposed as `HB.viz._parseLocator` for tests.
+(e) Crossings-tab delete + 4-dropdown guards + Echo-OCR guard (positive,
+rejection, confidence) smoke-enforced. Build stamp 2026.12.16.22, SW v23,
+standalone 462 KB. Smoke 64→66.
+round-12
 **field-feedback triple** (user-reported, all three smoke-guarded):
 (a) **assisted-plan run length now reaches the bore plan** — wizard `runLen()`
 read the LIVE `#as-run` input only, but steps re-render, so by Create-time the
@@ -389,7 +424,7 @@ map-in-PDF; delete-modal + layout-overflow bug fixes; PWA PNG icons.
 ```bash
 npm start            # HTTPS on :8443  → camera + GPS work (default; use this)
 npm run start:http   # HTTP  on :8080  → no camera/GPS on phones
-npm test             # jsdom smoke test (64 checks, runs REAL Leaflet)
+npm test             # jsdom smoke test (66 checks, runs REAL Leaflet)
 npm run build        # tools/make-icons.js + tools/make-single.js
 npm run build:single # just the single-file build → hddbore-standalone.html
 ```
@@ -464,8 +499,8 @@ vendor/leaflet.css
 js/geom.js            PURE calculation core (no DOM) — the "brain". Unit-testable.
 js/app.js             store, router, dashboard, settings, theme, install, import/
                       export, demo seed, CSV
-js/bore.js            bore header + tabs: plan, rod log, utilities, reaming, mud,
-                      map, photos + PDF report
+js/bore.js            bore header + tabs: plan, rod log, crossings (utilities +
+                      feature targets), reaming, mud, map, photos + PDF report
 js/viz.js             SVG profile (zoomable), Leaflet map, camera + OCR, lightbox
 test/smoke.js         jsdom smoke test — boots the real app AND the standalone build
 ```
@@ -561,10 +596,12 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
   adds `body.printing`, calls `window.print()` (500ms delay when a map is present
   so tiles render). Print CSS hides the app + shows the report. (No jsPDF —
   keeps it dependency-free and gives a real multi-page PDF with everything.)
-- **OCR** = Tesseract.js (CDN, cached by SW). `HB.viz.readLocator(dataURL)` returns
-  `{depth, angle, rod, text, nums}` — parses labelled values (`DEPTH`/`ANGLE`/`ROD`)
-  with heuristic fallbacks. `runOcrFill` in `bore.js` fills the fields + shows
-  tappable number chips to correct.
+- **OCR** = Tesseract.js (CDN, cached by SW). `HB.viz.readLocator(dataURL)`
+  returns `{depth, angle, rod, pct, text, nums}` — STRICT parse (round 13):
+  labels, Echo-505X ft-in values or a % pitch are required, else `null` →
+  nothing is filled and a warn toast explains. Tries the image, then ±90°
+  rotations. `runOcrFill` in `bore.js` fills the fields + shows tappable
+  number chips to correct.
 - **Preliminary rod schedule** (Plan tab) = per-rod field aid from the design curve:
   station, horizontal distance from entry, **target depth**, % of bore, logged ✓.
   Next rod highlighted; live-refreshes with plan edits (`renderRodSchedule`).
@@ -687,7 +724,7 @@ inches (pipe/reamer/reaming/utility). New bores get `_inchDia:true` so they're s
 
 ## Testing
 
-`test/smoke.js` (64 checks) boots the real app in **jsdom** with **real Leaflet**
+`test/smoke.js` (66 checks) boots the real app in **jsdom** with **real Leaflet**
 (vendored) — it forces `L.Browser.svg = true` because jsdom lacks SVG/Canvas, so
 the vector renderer actually runs and map errors surface. Tesseract + geolocation
 + canvas are stubbed (note: the geolocation stub must provide `coords.longitude`,
@@ -748,7 +785,9 @@ change** — it's the safety net.
   (round-11c pit cut-out + arc sampling + smooth actual path) → `fd21d1b`
   (round-11d smart entry rec + target depth pair) → `1d1973c` (round-11e
   steering at the pit wall; HANDOFF close-outs on top) → `b304dea` (round-12
-  wizard run fix + clearance windows + dropdown add-forms).
+  wizard run fix + clearance windows + dropdown add-forms) → `2d86da7`
+  (round-13 Crossings tab + dropdown-ised plan/GPS panels + geoBest GPS +
+  strict Echo-style OCR).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
   Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
