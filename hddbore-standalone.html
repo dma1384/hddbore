@@ -2257,11 +2257,12 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       w.querySelectorAll('[data-asgps]').forEach(function (btn) {
         btn.onclick = function () {
           if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-          navigator.geolocation.getCurrentPosition(function (pos) {
+          HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
             var p = btn.dataset.asgps;
             st[p === 'e' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude };
             render(w);
-          }, function () { HB.toast('No GPS fix', 'warn'); });
+          });
         };
       });
     }
@@ -2383,7 +2384,8 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       var ug = w.querySelector('[data-asugps]');
       if (ug) ug.onclick = function () {
         if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-        navigator.geolocation.getCurrentPosition(function (pos) {
+        HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
           var g = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
           w.querySelector('#as-u-gpsval').textContent = g.lat.toFixed(6) + ', ' + g.lng.toFixed(6) + ' \u00B1' + g.acc + ' m';
           w._asUgps = g;
@@ -2395,7 +2397,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
           } else {
             HB.toast('Utility GPS set — entry GPS missing, station not measured', 'warn');
           }
-        }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
+        });
       };
       var ua = w.querySelector('[data-asuadd]');
       if (ua) ua.onclick = function () {
@@ -2472,9 +2474,44 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.16.20';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.22';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
+
+  // Accuracy-first pin helper: watchPosition samples for up to ~4.5 s, keep
+  // the fixes near the best accuracy seen and AVERAGE them (kills single-fix
+  // jitter), and return early the moment a fix is strong (≤4 m). Falls back
+  // to one getCurrentPosition when watch is unavailable. cb gets a position
+  // object shaped like the geolocation callback ({coords:{...}}) or null.
+  HB.geoBest = function (cb, opts) {
+    opts = opts || {};
+    var good = opts.good != null ? opts.good : 4, ms = opts.ms || 4500;
+    if (!navigator.geolocation || !navigator.geolocation.getCurrentPosition) { cb(null); return; }
+    var done = false, wid = null, best = null, samples = [];
+    function finish() {
+      if (done) return; done = true;
+      try { if (wid != null) navigator.geolocation.clearWatch(wid); } catch (e) { /* noop */ }
+      if (!samples.length) { cb(null); return; }
+      var keep = samples.filter(function (s) { return s.acc <= Math.max(best * 1.6, 4); });
+      var lat = 0, lng = 0, acc = 0;
+      keep.forEach(function (s) { lat += s.lat; lng += s.lng; acc += s.acc; });
+      cb({ coords: { latitude: lat / keep.length, longitude: lng / keep.length, accuracy: acc / keep.length } });
+    }
+    function onFix(pos) {
+      var c = pos && pos.coords;
+      if (!c || !isFinite(c.latitude) || !isFinite(c.longitude)) return;
+      var a = isFinite(c.accuracy) && c.accuracy > 0 ? c.accuracy : 60;
+      samples.push({ lat: c.latitude, lng: c.longitude, acc: a });
+      best = best == null ? a : Math.min(best, a);
+      if (best <= good) finish();               // strong fix — don't make the field wait
+    }
+    try { wid = navigator.geolocation.watchPosition(onFix, finish, HB.geoOpts()); }
+    catch (e) { wid = null; navigator.geolocation.getCurrentPosition(onFix, finish, HB.geoOpts()); }
+    setTimeout(function () {
+      if (!done && wid == null) navigator.geolocation.getCurrentPosition(onFix, finish, HB.geoOpts());
+      finish();
+    }, ms);
+  };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
   HB.recReamer = function (plan) {
     var p = G.num(plan.pipeDiameter, 0);
@@ -3344,7 +3381,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       ['log', 'Rod Log', '\uD83D\uDCDD'],
       ['reaming', 'Reaming', '\uD83D\uDD04'],
       ['mud', 'Mud', '\uD83D\uDCA7'],
-      ['utilities', 'Utilities', '\uD83D\uDD30'],
+      ['utilities', 'Crossings', '\uD83D\uDD30'],
       ['map', 'Map', '\uD83D\uDDFA\uFE0F'],
       ['photos', 'Photos', '\uD83D\uDCF8']
     ];
@@ -3447,7 +3484,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
     body.innerHTML = '' +
       '<div class="tab-grid">' +
         '<div class="panel">' +
-          '<h3 class="panel-title">Bore plan</h3>' +
+          '<details class="add-drop"' + (!b.plan._runManual && !b.plan.entryGPS && !b.plan.exitGPS ? ' open' : '') + '><summary>Bore plan</summary><div class="add-body">' +
           '<div class="grid2">' +
             planNum('Rod length', 'rodLength', b, 0.01) +
             planNum('Run length (horizontal)', 'horizontalLength', b, 1) +
@@ -3470,10 +3507,11 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
             planText('Product / pipe spec', 'product', b) +
           '</div>' +
           '<p class="hint">Diameters are in <b>inches</b>. <b>The rig is point 0</b>: rig, string and rod 1 are one assembly at the entry angle — the design profile starts at the rig and runs straight to the pit floor (that leg is the string + rod 1), then curves to the exit. Max rod bend is a change rate: each rod after rod 1 may change angle by up to it from the previous rod (as % of rod length) — a steeper entry just takes more rods to straighten; rods over it get flagged in the Rod Log (0 = off). Angles optional; blank = follow the recommendation.</p>' +
+          '</div></details>' +
         '</div>' +
 
         '<div class="panel">' +
-          '<h3 class="panel-title">GPS positions</h3>' +
+          '<details class="add-drop"' + (b.plan.entryGPS && b.plan.exitGPS ? '' : ' open') + '><summary>GPS positions \u2014 entry & exit</summary><div class="add-body">' +
           '<div class="gps-row">' +
             '<div class="gps-cell"><b>Entry</b>' +
               '<div class="grid2" style="margin:4px 0">' +
@@ -3501,12 +3539,14 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
             '<button class="btn ghost small" data-sat>\uD83D\uDEF0 Satellite</button>' +
           '</div>' +
           '<p class="hint">Stand at the entry (or exit) point and tap &ldquo;Use my location&rdquo;. Then &ldquo;Measure run&rdquo; fills the run length from the two GPS points.</p>' +
+          '</div></details>' +
         '</div>' +
 
-        '<div class="panel span2">' +
-          '<h3 class="panel-title">Crossing targets \u2014 creeks, rivers, buildings\u2026</h3>' +
+        '<div class="panel">' +
+          '<details class="add-drop"' + ((b.plan.targets || []).length ? '' : ' open') + '>' +
+          '<summary>Crossing targets \u2014 creeks, rivers, buildings\u2026 <span class="pill" id="tg-pill">' + (b.plan.targets || []).length + '</span></summary>' +
+          '<div class="add-body">' +
           '<div id="tg-list"></div>' +
-          '<details class="add-drop"' + ((b.plan.targets || []).length ? '' : ' open') + '><summary>+ Add crossing target</summary><div class="add-body">' +
           '<div class="grid2">' +
             '<label class="field"><span>Name</span><input class="input" id="tg-name" placeholder="e.g. Smiths Creek"></label>' +
             '<label class="field"><span>Type</span><select class="input" id="tg-type">' +
@@ -3528,8 +3568,46 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
             '<button class="btn small" id="tg-gps">Use my location</button>' +
           '</div>' +
           '<button class="btn primary" id="tg-add">+ Add target</button>' +
-          '</div></details>' +
           '<p class="hint">Give the <b>actual depth</b> of the creek/road/feature and the <b>minimum depth required below it</b> \u2014 the design depth is the sum (leave the feature blank and type the required depth directly). The design curve is laid <b>through</b> every target: the bore passes exactly the design depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
+          '</div></details>' +
+        '</div>' +
+
+        '<div class="panel">' +
+          '<details class="add-drop"' + ((b.utilities || []).length ? '' : ' open') + '>' +
+          '<summary>Utilities \u2014 pipes, cables, crossings <span class="pill" id="ut-pill">' + (b.utilities || []).length + '</span></summary>' +
+          '<div class="add-body">' +
+          '<div id="ut-list"></div>' +
+          '<label class="field"><span>Name / description</span><input class="input" id="ut-name" placeholder="e.g. 150 sewer main"></label>' +
+          '<label class="field"><span>Type</span><select class="input" id="ut-type">' +
+            Object.keys(HB.UTIL_TYPES).map(function (k) {
+              return '<option value="' + k + '">' + HB.UTIL_TYPES[k].icon + ' ' + HB.UTIL_TYPES[k].label + '</option>';
+            }).join('') +
+          '</select></label>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Station (' + HB.unitLabel(b.units) + ', from rig)</span><input class="input" id="ut-station" type="number" step="1" placeholder="along the bore, from the rig"></label>' +
+            '<label class="field"><span>Utility depth (in)</span><input class="input" id="ut-depth" type="number" step="0.1" placeholder="cover to utility"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Cross the utility</span><select class="input" id="ut-crossing">' +
+              '<option value="under">Bore goes UNDER (below) it</option>' +
+              '<option value="over">Bore goes OVER (above) it</option>' +
+            '</select></label>' +
+            '<label class="field"><span>Cover between (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-cover" type="number" step="0.1" value="1" placeholder="soil gap"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Diameter (in)</span><input class="input" id="ut-dia" type="number" step="0.25" placeholder="e.g. 6"></label>' +
+            '<label class="field"><span>Alert radius (' + HB.unitLabel(b.units) + ', 0 = off)</span><input class="input" id="ut-radius" type="number" step="0.5" value="0"></label>' +
+          '</div>' +
+          '<div class="grid2">' +
+            '<label class="field"><span>Note</span><input class="input" id="ut-note"></label>' +
+          '</div>' +
+          '<div class="gps-row">' +
+            '<div class="gps-cell"><b>GPS position</b><div id="ut-gps-val" class="gps-val small">not set \u2014 uses station on the map</div></div>' +
+            '<button class="btn small" id="ut-gps">\uD83D\uDCCD Use my location</button>' +
+          '</div>' +
+          '<button class="btn primary" id="ut-add" style="width:100%">+ Add utility</button>' +
+          '<p class="hint">Choose whether the bore passes <b>under</b> or <b>over</b> the utility and set the cover between them \u2014 the app works out the bore depth needed, the clearance and flags any clash. An <b>alert radius</b> draws a clearance window around the crossing on the profile and sounds the proximity alarm.</p>' +
+          '</div></details>' +
         '</div>' +
 
         '<div class="panel span2">' +
@@ -3627,14 +3705,15 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
     var tgGps = null;
     HB.$('#tg-gps').onclick = function () {
       if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-      navigator.geolocation.getCurrentPosition(function (pos) {
+      HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
         tgGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
         var h = G.horizontalOfLatLng(b, tgGps);
         HB.$('#tg-gpsval').textContent = tgGps.lat.toFixed(6) + ', ' + tgGps.lng.toFixed(6) + ' \u00B1' + tgGps.acc + ' m' +
           (h != null ? '  \u00B7  ' + HB.fmt.len(h, b.units, 1) + ' from entry' : '');
         if (h != null) HB.$('#tg-horiz').value = h.toFixed(1);
         HB.toast(h != null ? 'Target position set \u2014 distance from entry filled' : 'Position set \u2014 entry GPS missing, enter distance manually', h != null ? 'ok' : 'warn');
-      }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
+      });
     };
     // feature depth + depth-below live-compose the design depth
     function tgCalc() {
@@ -3672,6 +3751,53 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       HB.store.updateBore(b);
       refreshPlanDerived(b);
     });
+
+    // utilities (section moved here from the Utilities tab — same fields, and
+    // adds refresh in place so the dropdown stays open for quick multi-adds)
+    var utGps = null;
+    HB.$('#ut-gps').onclick = function () {
+      if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
+      HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
+        utGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
+        var m = G.stationFromLatLng(b, utGps);
+        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(6) + ', ' + utGps.lng.toFixed(6) + ' \u00B1' + utGps.acc + ' m' +
+          (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
+        if (m != null) HB.$('#ut-station').value = m.toFixed(1);
+        if (utGps.acc > 10) HB.toast('GPS \u00B1' + utGps.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
+        HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
+      });
+    };
+    HB.$('#ut-add').onclick = function () {
+      var name = HB.$('#ut-name').value.trim();
+      var station = parseFloat(HB.$('#ut-station').value);
+      var depth = parseFloat(HB.$('#ut-depth').value);
+      if (!name) { HB.toast('Give the utility a name', 'warn'); return; }
+      // GPS wins: auto-measure the station from the entry point
+      if (utGps && b.plan.entryGPS) {
+        var m = G.stationFromLatLng(b, utGps);
+        if (m != null) station = +m.toFixed(1);
+      }
+      if (!isFinite(station) || !isFinite(depth)) { HB.toast('Enter station and depth (or pin a GPS)', 'warn'); return; }
+      b.utilities.push({
+        id: HB.uid(), name: name, type: HB.$('#ut-type').value,
+        station: station, depth: depth,
+        crossing: HB.$('#ut-crossing').value,
+        cover: G.num(HB.$('#ut-cover').value, 1),
+        diameter: G.num(HB.$('#ut-dia').value, 0),
+        radius: G.num(HB.$('#ut-radius').value, 0),
+        note: HB.$('#ut-note').value.trim(),
+        gps: utGps
+      });
+      b.utilities.sort(function (x, y) { return x.station - y.station; });
+      var chAdd = G.syncAutoTargets(b);
+      HB.store.updateBore(b);
+      ['ut-name', 'ut-station', 'ut-depth', 'ut-dia', 'ut-note'].forEach(function (id) { HB.$('#' + id).value = ''; });
+      HB.$('#ut-cover').value = '1'; HB.$('#ut-radius').value = '0'; HB.$('#ut-crossing').value = 'under';
+      utGps = null; HB.$('#ut-gps-val').textContent = 'not set \u2014 uses station on the map';
+      HB.toast('Utility added' + (chAdd.length ? ' \u00B7 path rerouted to hold cover at ' + chAdd.join(', ') : ''));
+      refreshPlanDerived(b);
+    };
     HB.$('#plan-apply-ang').onclick = function () {
       var sp = G.startPlan(b);
       b.plan.entryAngle = +sp.recAngle.toFixed(2);
@@ -3791,6 +3917,9 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       sumItem('Rod length', HB.fmt.len(b.plan.rodLength, b.units, 2));
     HB.viz.profile(prof, b, { interactive: true });
     renderTargetList(b, HB.$('#tg-list'));
+    var tp = HB.$('#tg-pill'); if (tp) tp.textContent = (b.plan.targets || []).length;
+    if (HB.$('#ut-list')) renderUtilityList(b, 'plan');
+    var up = HB.$('#ut-pill'); if (up) up.textContent = (b.utilities || []).length;
     renderRodSchedule(b, HB.$('#rod-schedule'));
     renderRigLever(b);
   }
@@ -3935,7 +4064,8 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
   function grabGPS(b, which) {
     if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
     HB.toast('Getting GPS\u2026', 'info', 1500);
-    navigator.geolocation.getCurrentPosition(function (pos) {
+    HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
       b.plan[which === 'entry' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
       // auto-plan: with both survey points the run length is a measurement —
       // derive it (unless hand-set) and set angles while they're untouched
@@ -3960,7 +4090,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
         (bits.length ? ' \u00B7 auto-plan: ' + bits.join(', ') : '') +
         (n ? ' \u00B7 ' + n + ' utilit' + (n === 1 ? 'y re-measured' : 'ies re-measured') : ''));
       HB.renderTab(b, 'plan');
-    }, function () { HB.toast('Could not get a GPS fix', 'warn'); }, { enableHighAccuracy: true, timeout: 12000 });
+    });
   }
 
   /* ---------------- ROD LOG tab ---------------- */
@@ -4068,12 +4198,13 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
     };
     HB.$('#lf-gps').onclick = function () {
       if (!navigator.geolocation) return HB.toast('Geolocation not supported', 'warn');
-      navigator.geolocation.getCurrentPosition(function (pos) {
+      HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
         gpsData = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
         HB.$('#lf-gps-val').textContent = gpsData.lat.toFixed(6) + ', ' + gpsData.lng.toFixed(6) + ' \u00B1' + gpsData.acc + ' m';
         if (gpsData.acc > 10) HB.toast('GPS \u00B1' + gpsData.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
         HB.toast('GPS pinned');
-      }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
+      });
     };
     var cancel = HB.$('#lf-cancel');
     if (cancel) cancel.onclick = function () { renderTab(b, 'log'); };
@@ -4120,7 +4251,11 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       }
     }).then(function (r) {
       if (!host) return;
-      if (!r) { host.innerHTML = ''; return; }
+      if (!r) {
+        if (host) host.innerHTML = '<span class="muted">No locator readings found on that photo</span>';
+        HB.toast('No locator readings on that photo \u2014 nothing was filled. Retake it straight-on and steady, screen filling the frame.', 'warn', 4600);
+        return;
+      }
       if (r.depth != null) HB.$('#lf-depth').value = r.depth;
       if (r.angle != null) HB.$('#lf-angle').value = HB.anglePct() ? +HB.degToPct(r.angle).toFixed(2) : r.angle;
       var bits = [];
@@ -4239,43 +4374,15 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
         ' vs utility ' + HB.fmt.dia(x.ut.depth) + ', separation ' + HB.fmt.len(x.pr.dist, b.units, 1) +
         '). Verify the locate and slow down.';
     }).join('<br>') + '</div>' : '') + '<div class="tab-grid">' +
-        '<div class="panel">' +
-          '<details class="add-drop"' + ((b.utilities || []).length ? '' : ' open') + '><summary>+ Add utility crossing</summary><div class="add-body">' +
-          '<label class="field"><span>Name / description</span><input class="input" id="ut-name" placeholder="e.g. 150 sewer main"></label>' +
-          '<label class="field"><span>Type</span><select class="input" id="ut-type">' +
-            Object.keys(HB.UTIL_TYPES).map(function (k) {
-              return '<option value="' + k + '">' + HB.UTIL_TYPES[k].icon + ' ' + HB.UTIL_TYPES[k].label + '</option>';
-            }).join('') +
-          '</select></label>' +
-          '<div class="grid2">' +
-            '<label class="field"><span>Station (' + HB.unitLabel(b.units) + ', from rig)</span><input class="input" id="ut-station" type="number" step="1" placeholder="along the bore, from the rig"></label>' +
-            '<label class="field"><span>Utility depth (in)</span><input class="input" id="ut-depth" type="number" step="0.1" placeholder="cover to utility"></label>' +
-          '</div>' +
-          '<div class="grid2">' +
-            '<label class="field"><span>Cross the utility</span><select class="input" id="ut-crossing">' +
-              '<option value="under">Bore goes UNDER (below) it</option>' +
-              '<option value="over">Bore goes OVER (above) it</option>' +
-            '</select></label>' +
-            '<label class="field"><span>Cover between (' + HB.unitLabel(b.units) + ')</span><input class="input" id="ut-cover" type="number" step="0.1" value="1" placeholder="soil gap"></label>' +
-          '</div>' +
-          '<div class="grid2">' +
-            '<label class="field"><span>Diameter (in)</span><input class="input" id="ut-dia" type="number" step="0.25" placeholder="e.g. 6"></label>' +
-            '<label class="field"><span>Alert radius (' + HB.unitLabel(b.units) + ', 0 = off)</span><input class="input" id="ut-radius" type="number" step="0.5" value="0"></label>' +
-          '</div>' +
-          '<div class="grid2">' +
-            '<label class="field"><span>Note</span><input class="input" id="ut-note"></label>' +
-          '</div>' +
-          '<div class="gps-row">' +
-            '<div class="gps-cell"><b>GPS position</b><div id="ut-gps-val" class="gps-val small">not set \u2014 uses station on the map</div></div>' +
-            '<button class="btn small" id="ut-gps">\uD83D\uDCCD Use my location</button>' +
-          '</div>' +
-          '<button class="btn primary" id="ut-add" style="width:100%">+ Add utility</button>' +
-          '<p class="hint">Choose whether the bore passes <b>under</b> or <b>over</b> the utility and set the cover between them — the app then works out the bore depth needed, the clearance and flags any clash. Pin a GPS to place it at its real-world position.</p>' +
-          '</div></details>' +
-        '</div>' +
-        '<div class="panel">' +
-          '<h3 class="panel-title">Crossings <span class="pill" id="ut-count"></span></h3>' +
+        '<div class="panel span2">' +
+          '<h3 class="panel-title">Crossings <span class="pill" id="ut-count"></span>' +
+          '<button class="btn ghost small" id="ut-goto-plan" style="margin-left:auto">\u2795 Add / edit on the Plan tab</button></h3>' +
           '<div id="ut-list"></div>' +
+        '</div>' +
+        '<div class="panel span2">' +
+          '<h3 class="panel-title">Creek / feature crossings <span class="pill" id="tg-count">' + (b.plan.targets || []).length + '</span>' +
+          '<button class="btn ghost small" id="tg-goto-plan" style="margin-left:auto">\u2795 Add / edit on the Plan tab</button></h3>' +
+          '<div id="tg-list2"></div>' +
         '</div>' +
         '<div class="panel span2">' +
           '<h3 class="panel-title">Profile with utilities</h3>' +
@@ -4283,54 +4390,29 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
         '</div>' +
       '</div>';
 
-    var utGps = null;
-    HB.$('#ut-gps').onclick = function () {
-      if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        utGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
-        var m = G.stationFromLatLng(b, utGps);
-        HB.$('#ut-gps-val').textContent = utGps.lat.toFixed(6) + ', ' + utGps.lng.toFixed(6) + ' \u00B1' + utGps.acc + ' m' +
-          (m != null ? '  \u00B7  station \u2248 ' + HB.fmt.len(m, b.units, 1) + ' from entry' : '');
-        if (m != null) HB.$('#ut-station').value = m.toFixed(1);
-        if (utGps.acc > 10) HB.toast('GPS \u00B1' + utGps.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
-        HB.toast(m != null ? 'Utility GPS set \u2014 station auto-measured' : 'Utility GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
-      }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
-    };
-    HB.$('#ut-add').onclick = function () {
-      var name = HB.$('#ut-name').value.trim();
-      var station = parseFloat(HB.$('#ut-station').value);
-      var depth = parseFloat(HB.$('#ut-depth').value);
-      if (!name) { HB.toast('Give the utility a name', 'warn'); return; }
-      // GPS wins: auto-measure the station from the entry point
-      if (utGps && b.plan.entryGPS) {
-        var m = G.stationFromLatLng(b, utGps);
-        if (m != null) station = +m.toFixed(1);
-      }
-      if (!isFinite(station) || !isFinite(depth)) { HB.toast('Enter station and depth (or pin a GPS)', 'warn'); return; }
-      b.utilities.push({
-        id: HB.uid(), name: name, type: HB.$('#ut-type').value,
-        station: station, depth: depth,
-        crossing: HB.$('#ut-crossing').value,
-        cover: G.num(HB.$('#ut-cover').value, 1),
-        diameter: G.num(HB.$('#ut-dia').value, 0),
-        radius: G.num(HB.$('#ut-radius').value, 0),
-        note: HB.$('#ut-note').value.trim(),
-        gps: utGps
-      });
-      b.utilities.sort(function (x, y) { return x.station - y.station; });
-      var chAdd = G.syncAutoTargets(b);
+    HB.$('#ut-goto-plan').onclick = function () { HB.go('#/bore/' + b.id + '?tab=plan'); };
+    HB.$('#tg-goto-plan').onclick = function () { HB.go('#/bore/' + b.id + '?tab=plan'); };
+    // creek/feature crossings are shown here too — deleting stays live on this tab
+    HB.on(body, 'click', '[data-tg-del]', function (e, t) {
+      b.plan.targets = (b.plan.targets || []).filter(function (x) { return x.id !== t.dataset.tgDel; });
       HB.store.updateBore(b);
-      HB.toast('Utility added' + (chAdd.length ? ' · path rerouted to hold cover at ' + chAdd.join(', ') : ''));
       renderTab(b, 'utilities');
-    };
+    });
 
-    renderUtilityList(b);
+    renderUtilityList(b, 'utilities');
+    renderTargetList(b, HB.$('#tg-list2'));
     HB.viz.profile(HB.$('#ut-profile'), b, { interactive: true, showUtilities: true });
   }
 
-  function renderUtilityList(b) {
+  function renderUtilityList(b, tab) {
+    tab = tab || 'utilities';
+    // the crossings list lives on the Utilities tab AND inside the plan-tab
+    // dropdown — refresh in the tab the action came from (plan partial so the
+    // dropdown keeps its open state)
+    function after() { if (tab === 'plan') refreshPlanDerived(b); else renderTab(b, 'utilities'); }
     var host = HB.$('#ut-list');
-    HB.$('#ut-count').textContent = b.utilities.length + (b.utilities.length === 1 ? ' crossing' : ' crossings');
+    var cc = HB.$('#ut-count');
+    if (cc) cc.textContent = b.utilities.length + (b.utilities.length === 1 ? ' crossing' : ' crossings');
     if (!b.utilities.length) {
       host.innerHTML = '<div class="empty small"><p class="muted">No utilities logged. Add the pipes and cables the bore crosses.</p></div>';
       return;
@@ -4366,6 +4448,8 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       '</div>';
     }).join('') + '</div>';
 
+    if (!host._hbWired) {   // plan-tab refreshes reuse this host — wire once (bug-#4 pattern)
+    host._hbWired = true;
     HB.on(host, 'click', '[data-ut-rem]', function (e, t) {
       var ut = b.utilities.find(function (x) { return x.id === t.dataset.utRem; });
       if (!ut || !ut.gps) return;
@@ -4376,7 +4460,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       b.utilities.sort(function (x, z) { return x.station - z.station; });
       HB.store.updateBore(b);
       HB.toast('Station re-measured: ' + HB.fmt.len(ut.station, b.units, 1) + ' from entry');
-      renderTab(b, 'utilities');
+      after();
     });
 
     HB.on(host, 'click', '[data-ut-del]', function (e, t) {
@@ -4387,7 +4471,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       var id = t.dataset.utDel;
       b.utilities = b.utilities.filter(function (u) { return u.id !== id; });
       HB.store.updateBore(b);
-      renderTab(b, 'utilities');
+      after();
     });
     HB.on(host, 'click', '[data-ut-edit]', function (e, t) {
       e.stopPropagation();
@@ -4426,7 +4510,8 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
           var gpsBtn = w.querySelector('#eu-gps');
           if (gpsBtn) gpsBtn.onclick = function () {
             if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-            navigator.geolocation.getCurrentPosition(function (pos) {
+            HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
               euGps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
               var m = G.stationFromLatLng(b, euGps);
               w.querySelector('#eu-gps-val').textContent = euGps.lat.toFixed(6) + ', ' + euGps.lng.toFixed(6) + ' \u00B1' + euGps.acc + ' m' +
@@ -4434,7 +4519,7 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
               if (m != null) w.querySelector('#eu-st').value = m.toFixed(1);
               if (euGps.acc > 10) HB.toast('GPS \u00B1' + euGps.acc + ' m \u2014 weak fix; hold still, re-pin, or type surveyed coords', 'warn', 4000);
               HB.toast(m != null ? 'GPS set \u2014 station auto-measured' : 'GPS set \u2014 but entry GPS is missing, station can\u2019t be measured yet', m != null ? 'ok' : 'warn');
-            }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
+            });
           };
           var clr = w.querySelector('#eu-gps-clear');
           if (clr) clr.onclick = function () { euGps = null; w.querySelector('#eu-gps-val').textContent = 'not set \u2014 uses station'; };
@@ -4457,12 +4542,13 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
             var chEdit = G.syncAutoTargets(b);
             HB.store.updateBore(b);
             HB.closeModal();
-            renderTab(b, 'utilities');
+            after();
             if (chEdit.length) HB.toast('Path rerouted to hold cover at ' + chEdit.join(', '));
           };
         }
       });
     });
+    }   // end one-time wiring
   }
 
   /* ---------------- REAMING tab ---------------- */
@@ -5805,55 +5891,116 @@ details.add-drop > .add-body { padding: 2px 13px 13px; }
       }
       var p = ocrWorker ? Promise.resolve(ocrWorker)
                         : makeWorker().then(function (w) { ocrWorker = w; return w; });
-      p.then(function (w) { return w.recognize(dataURL); })
-       .then(function (res) { ocrBusy = false; resolve(parseLocator(res.data.text)); })
+      var wRef = null;
+      p.then(function (w) { wRef = w; return w.recognize(dataURL); })
+       .then(function (res) {
+         var d = res.data || {};
+         var r = parseLocator(d.text, d.confidence);
+         if (r) { ocrBusy = false; resolve(r); return; }
+         // the screen may be sideways in the shot (typical one-hand photo) —
+         // retry rotated both ways before giving up
+         rotURL(dataURL, 90).then(function (a) {
+           if (!a) { ocrBusy = false; resolve(null); return; }
+           return wRef.recognize(a).then(function (r2) {
+             var d2 = r2.data || {};
+             var rr = parseLocator(d2.text, d2.confidence);
+             if (rr) { ocrBusy = false; resolve(rr); return; }
+             return rotURL(dataURL, -90).then(function (b) {
+               if (!b) { ocrBusy = false; resolve(null); return; }
+               return wRef.recognize(b).then(function (r3) {
+                 ocrBusy = false;
+                 var d3 = r3.data || {};
+                 resolve(parseLocator(d3.text, d3.confidence));
+               });
+             });
+           });
+         });
+       })
        .catch(function () { ocrBusy = false; resolve(null); });
     });
   };
+
+  // rotate a dataURL ±90° on a canvas (null when canvas is unavailable)
+  function rotURL(src, deg) {
+    return new Promise(function (res) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var c = document.createElement('canvas');
+          c.width = img.height; c.height = img.width;
+          var ctx = c.getContext('2d');
+          if (!ctx || !c.toDataURL) { res(null); return; }
+          ctx.translate(c.width / 2, c.height / 2);
+          ctx.rotate(deg * Math.PI / 180);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+          res(c.toDataURL('image/jpeg', 0.92));
+        } catch (e) { res(null); }
+      };
+      img.onerror = function () { res(null); };
+      img.src = src;
+    });
+  }
 
   // kept for compatibility — returns just the number list
   HB.viz.readDepth = function (dataURL) {
     return HB.viz.readLocator(dataURL).then(function (r) { return r ? r.nums : null; });
   };
 
-  function parseLocator(text) {
+  HB.viz._parseLocator = parseLocator;   // exposed for tests
+
+  // STRICT locator parser. A photo only counts as a locator screen when it
+  // carries a real signal: DEPTH/ANGLE/ROD-style labels, feet-and-inches
+  // values (9' 9" — DCI Echo 505X style) or a % pitch. Without one of those
+  // the result is null and NOTHING gets filled — random numbers from faces,
+  // signs or gauge needles must never guess into the rod log. Temperature
+  // (°F), clock and signal digits are stripped from the candidates.
+  function parseLocator(text, conf) {
     text = text || '';
+    if (conf != null && isFinite(conf) && conf < 30) return null;
     var low = text.toLowerCase();
-    var nums = parseNums(text);
     function grab(re) {
       var m = low.match(re);
       return m ? parseFloat(String(m[1]).replace(',', '.')) : null;
     }
-    // labelled values are the reliable path (most locators print DEPTH / ANGLE)
     var depth = grab(/depth\s*[:=]?\s*([-+]?\d+(?:[.,]\d+)?)/);
-    var angle = grab(/(?:angle|incl(?:ination)?|slope|grade|tilt)\s*[:=]?\s*([-+]?\d+(?:[.,]\d+)?)/);
+    var angle = grab(/(?:angle|incl(?:ination)?|slope|grade|tilt|pitch)\s*[:=]?\s*([-+]?\d+(?:[.,]\d+)?)/);
     var rod = grab(/(?:rod\s*#?|station|dist(?:ance)?|length)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/);
-    // heuristic fallbacks when labels can't be read
-    if (depth == null) {
-      var pl = nums.filter(function (n) { return n > 0 && n < 200; });
-      depth = pl.length ? Math.max.apply(null, pl) : null;
-    }
-    if (angle == null) {
-      var rest = nums.filter(function (n) { return n !== depth && Math.abs(n) <= 45; });
-      var frac = rest.filter(function (n) { return n % 1 !== 0; });
-      angle = frac.length ? frac[0] : (rest.length ? rest[0] : null);
-    }
-    if (rod == null) {
-      var ri = nums.filter(function (n) { return n % 1 === 0 && n > 0 && n < 500 && n !== depth; });
-      rod = ri.length ? ri[0] : null;
-    }
-    return { depth: depth, angle: angle, rod: rod, text: text.trim(), nums: nums };
-  }
+    if (depth != null && (depth < 0 || depth > 999)) depth = null;
+    if (angle != null && Math.abs(angle) > 90) angle = null;
 
-  function parseNums(text) {
-    if (!text) return [];
-    var out = [];
-    var re = /[-+]?\d+(?:[.,]\d+)?/g, m;
-    while ((m = re.exec(text))) {
-      var v = parseFloat(m[0].replace(',', '.'));
-      if (isFinite(v)) out.push(v);
+    // feet-and-inches: 9' 9" (OCR spellings: 9'9", 9 ' 9 ", 9’ 9”)
+    var FI = /(\d{1,3})\s*['\u2019`^o]\s*(\d{1,2})\s*["\u201D\u2033iIl|!?]?/g;
+    var fi = [], m;
+    while ((m = FI.exec(text))) {
+      var ft = +m[1], inch = +m[2];
+      if (inch < 12) fi.push(+(ft + inch / 12).toFixed(2));
     }
-    return out;
+    // pitch as % grade: -2.6%
+    var pm = low.match(/([-+]?\d{1,2}(?:[.,]\d+)?)\s*%/);
+    var pct = pm ? parseFloat(pm[1].replace(',', '.')) : null;
+
+    // Echo 505X columns read ground→down: target depth, distance, THEN the
+    // sonde depth — the LAST feet/inches value is the one for the rod log
+    if (depth == null && fi.length) depth = fi[fi.length - 1];
+    if (angle == null && pct != null) angle = +(Math.atan(pct / 100) * 180 / Math.PI).toFixed(2);
+    if (depth == null && angle == null && rod == null) return null;   // not a locator
+
+    // chip candidates: feet/inches depths first, then plain decimals left
+    // after stripping temperature / feet-inches / pitch from the text
+    var clean = text
+      .replace(/\d+\s*['\u00B0]\s*[FC]/gi, ' ')
+      .replace(FI, ' ')
+      .replace(/[-+]?\d+(?:[.,]\d+)?\s*%/g, ' ');
+    var nums = [];
+    fi.forEach(function (v) { if (nums.indexOf(v) < 0) nums.push(v); });
+    var re2 = /[-+]?\d+(?:[.,]\d+)?/g;
+    while ((m = re2.exec(clean))) {
+      var v2 = parseFloat(m[0].replace(',', '.'));
+      if (isFinite(v2) && v2 > 0 && v2 < 500 && nums.indexOf(v2) < 0) nums.push(v2);
+    }
+    if (depth != null && nums.indexOf(depth) < 0) nums.unshift(depth);
+    if (angle != null && nums.indexOf(angle) < 0) nums.unshift(angle);
+    return { depth: depth, angle: angle, rod: rod, pct: pct, text: text.trim(), nums: nums };
   }
 
   /* ================= LIGHTBOX ================= */

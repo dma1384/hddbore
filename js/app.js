@@ -191,11 +191,12 @@
       w.querySelectorAll('[data-asgps]').forEach(function (btn) {
         btn.onclick = function () {
           if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-          navigator.geolocation.getCurrentPosition(function (pos) {
+          HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
             var p = btn.dataset.asgps;
             st[p === 'e' ? 'entryGPS' : 'exitGPS'] = { lat: pos.coords.latitude, lng: pos.coords.longitude };
             render(w);
-          }, function () { HB.toast('No GPS fix', 'warn'); });
+          });
         };
       });
     }
@@ -317,7 +318,8 @@
       var ug = w.querySelector('[data-asugps]');
       if (ug) ug.onclick = function () {
         if (!navigator.geolocation) { HB.toast('Geolocation not supported', 'warn'); return; }
-        navigator.geolocation.getCurrentPosition(function (pos) {
+        HB.geoBest(function (pos) {
+      if (!pos) { HB.toast('No GPS fix', 'warn'); return; }
           var g = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy) };
           w.querySelector('#as-u-gpsval').textContent = g.lat.toFixed(6) + ', ' + g.lng.toFixed(6) + ' \u00B1' + g.acc + ' m';
           w._asUgps = g;
@@ -329,7 +331,7 @@
           } else {
             HB.toast('Utility GPS set — entry GPS missing, station not measured', 'warn');
           }
-        }, function () { HB.toast('No GPS fix', 'warn'); }, HB.geoOpts());
+        });
       };
       var ua = w.querySelector('[data-asuadd]');
       if (ua) ua.onclick = function () {
@@ -406,9 +408,44 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.16.20';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.22';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
+
+  // Accuracy-first pin helper: watchPosition samples for up to ~4.5 s, keep
+  // the fixes near the best accuracy seen and AVERAGE them (kills single-fix
+  // jitter), and return early the moment a fix is strong (≤4 m). Falls back
+  // to one getCurrentPosition when watch is unavailable. cb gets a position
+  // object shaped like the geolocation callback ({coords:{...}}) or null.
+  HB.geoBest = function (cb, opts) {
+    opts = opts || {};
+    var good = opts.good != null ? opts.good : 4, ms = opts.ms || 4500;
+    if (!navigator.geolocation || !navigator.geolocation.getCurrentPosition) { cb(null); return; }
+    var done = false, wid = null, best = null, samples = [];
+    function finish() {
+      if (done) return; done = true;
+      try { if (wid != null) navigator.geolocation.clearWatch(wid); } catch (e) { /* noop */ }
+      if (!samples.length) { cb(null); return; }
+      var keep = samples.filter(function (s) { return s.acc <= Math.max(best * 1.6, 4); });
+      var lat = 0, lng = 0, acc = 0;
+      keep.forEach(function (s) { lat += s.lat; lng += s.lng; acc += s.acc; });
+      cb({ coords: { latitude: lat / keep.length, longitude: lng / keep.length, accuracy: acc / keep.length } });
+    }
+    function onFix(pos) {
+      var c = pos && pos.coords;
+      if (!c || !isFinite(c.latitude) || !isFinite(c.longitude)) return;
+      var a = isFinite(c.accuracy) && c.accuracy > 0 ? c.accuracy : 60;
+      samples.push({ lat: c.latitude, lng: c.longitude, acc: a });
+      best = best == null ? a : Math.min(best, a);
+      if (best <= good) finish();               // strong fix — don't make the field wait
+    }
+    try { wid = navigator.geolocation.watchPosition(onFix, finish, HB.geoOpts()); }
+    catch (e) { wid = null; navigator.geolocation.getCurrentPosition(onFix, finish, HB.geoOpts()); }
+    setTimeout(function () {
+      if (!done && wid == null) navigator.geolocation.getCurrentPosition(onFix, finish, HB.geoOpts());
+      finish();
+    }, ms);
+  };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
   HB.recReamer = function (plan) {
     var p = G.num(plan.pipeDiameter, 0);

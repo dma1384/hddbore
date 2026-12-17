@@ -804,55 +804,116 @@
       }
       var p = ocrWorker ? Promise.resolve(ocrWorker)
                         : makeWorker().then(function (w) { ocrWorker = w; return w; });
-      p.then(function (w) { return w.recognize(dataURL); })
-       .then(function (res) { ocrBusy = false; resolve(parseLocator(res.data.text)); })
+      var wRef = null;
+      p.then(function (w) { wRef = w; return w.recognize(dataURL); })
+       .then(function (res) {
+         var d = res.data || {};
+         var r = parseLocator(d.text, d.confidence);
+         if (r) { ocrBusy = false; resolve(r); return; }
+         // the screen may be sideways in the shot (typical one-hand photo) —
+         // retry rotated both ways before giving up
+         rotURL(dataURL, 90).then(function (a) {
+           if (!a) { ocrBusy = false; resolve(null); return; }
+           return wRef.recognize(a).then(function (r2) {
+             var d2 = r2.data || {};
+             var rr = parseLocator(d2.text, d2.confidence);
+             if (rr) { ocrBusy = false; resolve(rr); return; }
+             return rotURL(dataURL, -90).then(function (b) {
+               if (!b) { ocrBusy = false; resolve(null); return; }
+               return wRef.recognize(b).then(function (r3) {
+                 ocrBusy = false;
+                 var d3 = r3.data || {};
+                 resolve(parseLocator(d3.text, d3.confidence));
+               });
+             });
+           });
+         });
+       })
        .catch(function () { ocrBusy = false; resolve(null); });
     });
   };
+
+  // rotate a dataURL ±90° on a canvas (null when canvas is unavailable)
+  function rotURL(src, deg) {
+    return new Promise(function (res) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var c = document.createElement('canvas');
+          c.width = img.height; c.height = img.width;
+          var ctx = c.getContext('2d');
+          if (!ctx || !c.toDataURL) { res(null); return; }
+          ctx.translate(c.width / 2, c.height / 2);
+          ctx.rotate(deg * Math.PI / 180);
+          ctx.drawImage(img, -img.width / 2, -img.height / 2);
+          res(c.toDataURL('image/jpeg', 0.92));
+        } catch (e) { res(null); }
+      };
+      img.onerror = function () { res(null); };
+      img.src = src;
+    });
+  }
 
   // kept for compatibility — returns just the number list
   HB.viz.readDepth = function (dataURL) {
     return HB.viz.readLocator(dataURL).then(function (r) { return r ? r.nums : null; });
   };
 
-  function parseLocator(text) {
+  HB.viz._parseLocator = parseLocator;   // exposed for tests
+
+  // STRICT locator parser. A photo only counts as a locator screen when it
+  // carries a real signal: DEPTH/ANGLE/ROD-style labels, feet-and-inches
+  // values (9' 9" — DCI Echo 505X style) or a % pitch. Without one of those
+  // the result is null and NOTHING gets filled — random numbers from faces,
+  // signs or gauge needles must never guess into the rod log. Temperature
+  // (°F), clock and signal digits are stripped from the candidates.
+  function parseLocator(text, conf) {
     text = text || '';
+    if (conf != null && isFinite(conf) && conf < 30) return null;
     var low = text.toLowerCase();
-    var nums = parseNums(text);
     function grab(re) {
       var m = low.match(re);
       return m ? parseFloat(String(m[1]).replace(',', '.')) : null;
     }
-    // labelled values are the reliable path (most locators print DEPTH / ANGLE)
     var depth = grab(/depth\s*[:=]?\s*([-+]?\d+(?:[.,]\d+)?)/);
-    var angle = grab(/(?:angle|incl(?:ination)?|slope|grade|tilt)\s*[:=]?\s*([-+]?\d+(?:[.,]\d+)?)/);
+    var angle = grab(/(?:angle|incl(?:ination)?|slope|grade|tilt|pitch)\s*[:=]?\s*([-+]?\d+(?:[.,]\d+)?)/);
     var rod = grab(/(?:rod\s*#?|station|dist(?:ance)?|length)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/);
-    // heuristic fallbacks when labels can't be read
-    if (depth == null) {
-      var pl = nums.filter(function (n) { return n > 0 && n < 200; });
-      depth = pl.length ? Math.max.apply(null, pl) : null;
-    }
-    if (angle == null) {
-      var rest = nums.filter(function (n) { return n !== depth && Math.abs(n) <= 45; });
-      var frac = rest.filter(function (n) { return n % 1 !== 0; });
-      angle = frac.length ? frac[0] : (rest.length ? rest[0] : null);
-    }
-    if (rod == null) {
-      var ri = nums.filter(function (n) { return n % 1 === 0 && n > 0 && n < 500 && n !== depth; });
-      rod = ri.length ? ri[0] : null;
-    }
-    return { depth: depth, angle: angle, rod: rod, text: text.trim(), nums: nums };
-  }
+    if (depth != null && (depth < 0 || depth > 999)) depth = null;
+    if (angle != null && Math.abs(angle) > 90) angle = null;
 
-  function parseNums(text) {
-    if (!text) return [];
-    var out = [];
-    var re = /[-+]?\d+(?:[.,]\d+)?/g, m;
-    while ((m = re.exec(text))) {
-      var v = parseFloat(m[0].replace(',', '.'));
-      if (isFinite(v)) out.push(v);
+    // feet-and-inches: 9' 9" (OCR spellings: 9'9", 9 ' 9 ", 9’ 9”)
+    var FI = /(\d{1,3})\s*['\u2019`^o]\s*(\d{1,2})\s*["\u201D\u2033iIl|!?]?/g;
+    var fi = [], m;
+    while ((m = FI.exec(text))) {
+      var ft = +m[1], inch = +m[2];
+      if (inch < 12) fi.push(+(ft + inch / 12).toFixed(2));
     }
-    return out;
+    // pitch as % grade: -2.6%
+    var pm = low.match(/([-+]?\d{1,2}(?:[.,]\d+)?)\s*%/);
+    var pct = pm ? parseFloat(pm[1].replace(',', '.')) : null;
+
+    // Echo 505X columns read ground→down: target depth, distance, THEN the
+    // sonde depth — the LAST feet/inches value is the one for the rod log
+    if (depth == null && fi.length) depth = fi[fi.length - 1];
+    if (angle == null && pct != null) angle = +(Math.atan(pct / 100) * 180 / Math.PI).toFixed(2);
+    if (depth == null && angle == null && rod == null) return null;   // not a locator
+
+    // chip candidates: feet/inches depths first, then plain decimals left
+    // after stripping temperature / feet-inches / pitch from the text
+    var clean = text
+      .replace(/\d+\s*['\u00B0]\s*[FC]/gi, ' ')
+      .replace(FI, ' ')
+      .replace(/[-+]?\d+(?:[.,]\d+)?\s*%/g, ' ');
+    var nums = [];
+    fi.forEach(function (v) { if (nums.indexOf(v) < 0) nums.push(v); });
+    var re2 = /[-+]?\d+(?:[.,]\d+)?/g;
+    while ((m = re2.exec(clean))) {
+      var v2 = parseFloat(m[0].replace(',', '.'));
+      if (isFinite(v2) && v2 > 0 && v2 < 500 && nums.indexOf(v2) < 0) nums.push(v2);
+    }
+    if (depth != null && nums.indexOf(depth) < 0) nums.unshift(depth);
+    if (angle != null && nums.indexOf(angle) < 0) nums.unshift(angle);
+    return { depth: depth, angle: angle, rod: rod, pct: pct, text: text.trim(), nums: nums };
   }
 
   /* ================= LIGHTBOX ================= */

@@ -199,6 +199,39 @@ ok('OCR reads depth + angle from the photo', () => {
   });
 });
 
+ok('OCR reads Echo 505X feet/inches + % pitch, and refuses non-locator photos', () => {
+  const p = HB.viz._parseLocator;
+  // DCI Echo 505X screen shape (see field photo): target / distance / sonde
+  // depth in ft-in plus pitch as % grade, temperature + signal digits as decoys
+  const r = p('9\' 0"  29\' 1"  9\' 9"  77\u00B0F  -2.6%  68  926');
+  if (!r) throw new Error('Echo-style screen rejected');
+  if (r.depth !== 9.75) throw new Error('sonde depth should be the LAST ft-in value, got ' + r.depth);
+  if (r.angle == null || Math.abs(r.angle - -1.49) > 0.02) throw new Error('-2.6% pitch should read \u2248 -1.49\u00B0, got ' + r.angle);
+  if (r.nums.indexOf(9.75) < 0 || r.nums.indexOf(29.08) < 0) throw new Error('ft-in candidates missing from chips');
+  // non-locator content must yield NOTHING (the face-photo complaint)
+  if (p('the 23 quick 45.5 brown fox 12') !== null) throw new Error('plain text without a locator signal was accepted');
+  if (p('88 12.4 30.9 5') !== null) throw new Error('bare numbers must not guess a depth');
+  if (p('DEPTH 12.34 m ANGLE 6.2', 10) !== null) throw new Error('low OCR confidence must be rejected');
+  if (p('') !== null) throw new Error('empty text must yield null');
+});
+
+ok('Crossings tab lists utility AND creek/feature crossings', () => {
+  HB.renderBore(bore, { tab: 'utilities' });
+  const d = w.document;
+  if (!d.querySelector('#tab-body #ut-list')) throw new Error('utility crossings missing');
+  if (!d.querySelector('#tab-body #tg-list2')) throw new Error('creek/feature crossings missing from the Crossings tab');
+  const tgName = ((bore.plan.targets || [])[0] || {}).name;
+  if (tgName && !d.querySelector('#tg-list2').textContent.includes(tgName)) throw new Error('feature crossing name not shown');
+  const btn = d.querySelector('#tg-list2 [data-tg-del]');
+  const before = (bore.plan.targets || []).length;
+  if (btn && before) {
+    btn.click();
+    if (bore.plan.targets.length !== before - 1) throw new Error('feature delete on the Crossings tab did nothing');
+    HB.renderBore(bore, { tab: 'plan' });   // restore dropdown guard state below
+    HB.renderBore(bore, { tab: 'utilities' });
+  }
+});
+
 ok('map builds overlays for a GPS bore', () => {
   HB.renderBore(bore, { tab: 'map' });
   const host = w.document.querySelector('#map-host');
@@ -769,8 +802,9 @@ ok('utility GPS auto-measures station from entry', () => {
     throw new Error('midpoint station ' + half + ' not ~half of ' + total);
   }
   if (Math.abs(G.stationFromLatLng(b, e) - sl2) > 1e-6) throw new Error('entry should map to the bit (end of the rig string)');
-  // UI: adding a utility with GPS pins its station automatically
-  HB.renderBore(b, { tab: 'utilities' });
+  // UI: adding a utility with GPS pins its station automatically (form lives
+  // in the plan-tab Utilities dropdown now)
+  HB.renderBore(b, { tab: 'plan' });
   const before = b.utilities.length;
   w.document.querySelector('#ut-name').value = 'GPS test main';
   w.document.querySelector('#ut-depth').value = '1.2';
@@ -804,17 +838,34 @@ ok('theme toggle + demo geo-anchor', () => {
   });
 });
 
-ok('target + utility add-forms are collapsed dropdowns when items exist', () => {
+ok('crossing-targets + utilities sections are whole-section dropdowns on the plan tab', () => {
   HB.renderBore(bore, { tab: 'plan' });
-  const td = w.document.querySelector('#tab-body details.add-drop');
-  if (!td) throw new Error('crossing-target add form is not a dropdown');
-  if (!td.querySelector('#tg-name')) throw new Error('target fields not inside the dropdown');
-  if (!w.document.querySelector('#tab-body #tg-list')) throw new Error('target list missing above the dropdown');
-  if ((bore.plan.targets || []).length && td.hasAttribute('open')) throw new Error('target form should start collapsed when targets exist');
+  const d = w.document;
+  const drops = d.querySelectorAll('#tab-body details.add-drop');
+  if (drops.length !== 4) throw new Error('plan tab should hold 4 dropdown sections (plan, GPS, targets, utilities), got ' + drops.length);
+  const td = drops[2], ud = drops[3];
+  if (!td.querySelector('#tg-name') || !td.querySelector('#tg-list')) throw new Error('target section must contain list + add-form inside the fold');
+  if (!ud.querySelector('#ut-name') || !ud.querySelector('#ut-list')) throw new Error('utilities section must contain list + add-form inside the fold');
+  if ((bore.plan.targets || []).length && td.hasAttribute('open')) throw new Error('target section should start collapsed when targets exist');
+  if ((bore.utilities || []).length && ud.hasAttribute('open')) throw new Error('utilities section should start collapsed when crossings exist');
+  if (bore.plan.entryGPS && drops[1].hasAttribute('open')) throw new Error('GPS section should collapse once both survey points are known');
+  if (drops[0].hasAttribute('open')) throw new Error('bore plan section should collapse once the plan is set');
+  // opening it and adding must refresh IN PLACE (dropdown stays open, no re-render)
+  ud.setAttribute('open', '');
+  const uCount = (bore.utilities || []).length;
+  d.querySelector('#ut-name').value = 'Plan-tab test main';
+  d.querySelector('#ut-station').value = '10';
+  d.querySelector('#ut-depth').value = '20';
+  d.querySelector('#ut-add').click();
+  if (bore.utilities.length !== uCount + 1) throw new Error('plan-tab utility add failed');
+  if (!d.body.contains(ud) || !ud.hasAttribute('open')) throw new Error('plan tab re-rendered after utility add \u2014 dropdown must stay open');
+  if (!d.querySelector('#ut-list').textContent.includes('Plan-tab test main')) throw new Error('crossings list not refreshed in place');
+  if (d.querySelector('#ut-pill').textContent !== String(uCount + 1)) throw new Error('utilities summary pill not updated after add');
+  // utilities tab: form moved out, list + profile stay, with a jump-to-plan button
   HB.renderBore(bore, { tab: 'utilities' });
-  const ud = w.document.querySelector('#tab-body details.add-drop');
-  if (!ud || !ud.querySelector('#ut-name')) throw new Error('utility add form is not a dropdown');
-  if ((bore.utilities || []).length && ud.hasAttribute('open')) throw new Error('utility form should start collapsed when crossings exist');
+  if (w.document.querySelector('#tab-body #ut-name')) throw new Error('utility add-form should have moved to the plan tab');
+  if (!w.document.querySelector('#tab-body #ut-list')) throw new Error('crossings list missing from the utilities tab');
+  if (!w.document.querySelector('#ut-goto-plan')) throw new Error('utilities tab missing its jump-to-plan button');
 });
 
 ok('utility alert radius draws a clearance window on the profile', () => {
