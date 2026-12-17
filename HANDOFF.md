@@ -822,3 +822,7 @@ change** — it's the safety net.
    and give the user the printed URL(s).
 3. **Update this HANDOFF every time** before finishing: state/build-stamp/SW
    version, what changed, decisions + retracted experiments, smoke count.
+4. **Push to git automatically** — `git push origin main` after every
+   working commit and always as the LAST step of close-out (remote:
+   `git@github.com:dma1384/hddbore.git`, SSH key already installed on this
+   machine — never ask the user to push manually).
