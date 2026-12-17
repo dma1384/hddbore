@@ -785,6 +785,17 @@ change** — it's the safety net.
 
 ## Backup
 
+- **⚠️ 2026-12-16 history rewrite:** `.cert/` (LOCAL CA PRIVATE KEY — was
+  tracked since early commits) was scrubbed from ALL history with
+  `git filter-branch` before any remote push; branch renamed `master` →
+  `main`; `.cert/` is now gitignored (files stay on disk — the dev server
+  works unchanged). OLD COMMIT HASHES BELOW ARE DEAD — the same commits now
+  carry new hashes (`git log` is the truth). Full pre-rewrite history is
+  archived at `backups/hddbore-history-full.bundle` (restore: `git clone`
+  from the bundle).
+- **Git remote (GitHub)** — see "Agreed pending work #2": repo `main` pushed
+  over an SSH deploy key (`~/.ssh/hddbore_github`, config entry written);
+  Pages = Settings → Pages → Deploy from branch → `main` / root.
 - **Git repo** in this folder — history: `cb7d2cd` (initial app) → `9b93965`
   (PDF map, schedule, theme, PWA/install/cert, standalone build) → `7f323ea`
   (round-7 close-out) → `24a005a` (round-8 entry-geometry model) → `2ab13ce`
@@ -798,7 +809,8 @@ change** — it's the safety net.
   standing user rule, no auto-open even on empty data).
 - **Portable snapshot:** `backups/hddbore-<date>.tar.gz` (everything except
   `node_modules`, `.git` and `.cert` — the cert dir holds the local CA key).
-  Restore with `tar xzf backups/hddbore-<date>.tar.gz`.
+  Restore with `tar xzf backups/hddbore-<date>.tar.gz`. Latest:
+  `hddbore-2026-12-16.tar.gz`.
 - `node_modules` is dev-only (jsdom, selfsigned, node-forge) — recreate with `npm install`.
 
 ---
