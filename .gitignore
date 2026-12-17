@@ -1,6 +1,9 @@
 # dev-only dependencies (recreate with `npm install`)
 node_modules/
 
+# local CA + leaf certs/keys — NEVER push (the CA can sign certs for your LAN)
+.cert/
+
 # portable snapshots
 backups/
 
