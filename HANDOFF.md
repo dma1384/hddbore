@@ -267,16 +267,15 @@ the 8° collinear string". Build stamp 2026.12.15.13, SW v14, standalone 433 KB.
 1. **#1 Standalone sharing** — `hddbore-standalone.html` already builds and boots
    (tested). Remaining: real-world hand-out + any polish they ask for (e.g. a
    share/QR affordance). Rebuild anytime: `npm run build:single`.
-2. **#2 GitHub Pages** — repo is plain static files, relative `start_url`/`scope`
-   so it works under a subpath. Steps when ready:
-   ```bash
-   git remote add origin git@github.com:<user>/<repo>.git   # (or https)
-   git push -u origin main
-   # then GitHub → Settings → Pages → Deploy from a branch → main / (root)
-   ```
-   or Netlify-drop the folder. From the public https origin: install banner,
-   offline SW and share-link all work; the LAN cert story below stops mattering.
-   No `gh` CLI in this workspace — the Pages toggle is a manual click.
+2. **#2 GitHub Pages — repo PUSHED 2026-12-16:** remote `origin` =
+   `git@github.com:dma1384/hddbore.git` (SSH deploy key `~/.ssh/hddbore_github`,
+   registered on the account; branch `main`; history is the post-`.cert`-scrub
+   chain). Remaining: GitHub → Settings → Pages → Deploy from a branch →
+   `main` / (root) (user's 2 clicks), then the app lives at
+   **`https://dma1384.github.io/hddbore/`**.
+   Routine from now on: work as usual, then `git push` at close-out (or ask
+   the assistant to push).
+   No `gh` CLI in this workspace — the Pages toggle and repo settings are manual clicks.
 
 **Session history (what changed lately, newest first):** round-13
 **field-feedback five** (user's phone round):
