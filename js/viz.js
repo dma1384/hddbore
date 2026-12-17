@@ -190,6 +190,25 @@
 
     // ---- utilities ----
     if ((bore.utilities || []).length && (opts.showUtilities !== false)) {
+      // Alert-radius "clearance windows" (BoreWise-style): a TRUE circle of
+      // the utility's radius around its station+depth — the profile's unequal
+      // x/y scales stretch it into the tall window ellipse. Fills in only
+      // when the radius field is set (0 = off).
+      var hasWin = false;
+      bore.utilities.forEach(function (ut) {
+        var rU = G.num(ut.radius, 0);
+        if (rU <= 0) return;
+        var wx = X(G.num(ut.station, 0));
+        if (wx < padL - 2 || wx > padL + plotW + 2) return;
+        var wy = Y(G.inchTo(bore.units || 'm', G.num(ut.depth, 0)));
+        var wrx = Math.max(3, (rU / total) * plotW);
+        var wry = Math.max(3, (rU / maxD) * plotH);
+        var pr = G.utilityProximity(bore, ut);
+        hasWin = true;
+        svg.push('<ellipse cx="' + wx.toFixed(1) + '" cy="' + wy.toFixed(1) + '" rx="' + wrx.toFixed(1) + '" ry="' + wry.toFixed(1) + '" class="ut-window' + (pr && pr.hit ? ' hit' : '') + '">' +
+          '<title>' + HB.esc(ut.name) + ' \u00B7 alert radius ' + HB.fmt.len(rU, u, 1) +
+          (pr && isFinite(pr.dist) ? ' \u00B7 path passes ' + HB.fmt.len(pr.dist, u, 1) + ' away' + (pr.hit ? ' \u2014 INSIDE the radius' : '') : '') + '</title></ellipse>');
+      });
       bore.utilities.forEach(function (ut) {
         var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
         var ux = X(G.num(ut.station, 0));
@@ -201,6 +220,10 @@
           svg.push('<text x="' + ux + '" y="' + (uy - 9) + '" class="ut-lbl" text-anchor="middle" fill="' + ty.color + '">' + HB.esc(ut.name) + '</text>');
         }
       });
+      if (hasWin && !opts.compact) {   // legend chip, top-left (caption keeps the top-right)
+        svg.push('<ellipse cx="' + (padL + 7) + '" cy="' + (padT - 16) + '" rx="4.5" ry="7" class="ut-window"/>' +
+          '<text x="' + (padL + 17) + '" y="' + (padT - 12.5) + '" class="axl">alert radius window</text>');
+      }
     }
 
     // ---- actual path ----

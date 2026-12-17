@@ -379,6 +379,28 @@ ok('assisted plan wizard creates a filled bore', () => {
   if (b.utilities[0].depth !== 36) throw new Error('wizard utility depth not inches');
 });
 
+ok('assisted plan: typed run length survives to the created bore plan', async () => {
+  await new Promise((r) => setTimeout(r, 250));   // let the previous test's modal finish fading (one #modal-root!)
+  const prevIds = HB.store.bores().map(function (x) { return x.id; });
+  HB.renderDashboard();
+  w.document.querySelector('#btn-assist').click();
+  const doc = w.document;
+  const next = () => { doc.querySelector('[data-asnext]').click(); };
+  // steps 1-3: no GPS, defaults (pit depths stay 0 → no pit-reachability interference)
+  next(); next(); next();
+  // step 4: TYPE a run length — must survive the step re-renders to create()
+  doc.querySelector('#as-run').value = '77';
+  next();
+  next(); // step 5: no utilities
+  const review = doc.querySelector('#as-body').textContent;
+  if (review.indexOf('77') < 0) throw new Error('review summary shows the GPS/zero fallback, not the typed run');
+  doc.querySelector('[data-ascreate]').click();
+  const nb = HB.store.bores().filter(function (x) { return prevIds.indexOf(x.id) < 0 && x.name === 'Assisted bore'; })[0];
+  if (!nb) throw new Error('manual-run wizard bore not created');
+  if (nb.plan.horizontalLength !== 77) throw new Error('typed run length lost — plan got ' + nb.plan.horizontalLength);
+  if (!nb.plan._runManual) throw new Error('hand-set run must flag _runManual so GPS auto-plan cannot clobber it');
+});
+
 ok('manual surveyed coords + deep links on the plan tab', () => {
   HB.renderBore(bore, { tab: 'plan' });
   const doc = w.document;
@@ -774,12 +796,35 @@ ok('theme toggle + demo geo-anchor', () => {
   if (HB.store.data.settings.theme !== 'light') throw new Error('toggle-back not persisted');
   // demo bores should sit near the (stubbed) device location, not fixed Sydney coords
   const dev = { lat: -33.97, lng: 151.17 };
-  HB.store.bores().forEach((b) => {
+  HB.store.bores().filter(function (b) { return b._demo; }).forEach((b) => {
     if (!b.plan.entryGPS) throw new Error('demo bore missing entryGPS');
     if (Math.abs(b.plan.entryGPS.lat - dev.lat) > 0.15 || Math.abs(b.plan.entryGPS.lng - dev.lng) > 0.15) {
       throw new Error('demo not anchored near device: ' + JSON.stringify(b.plan.entryGPS));
     }
   });
+});
+
+ok('target + utility add-forms are collapsed dropdowns when items exist', () => {
+  HB.renderBore(bore, { tab: 'plan' });
+  const td = w.document.querySelector('#tab-body details.add-drop');
+  if (!td) throw new Error('crossing-target add form is not a dropdown');
+  if (!td.querySelector('#tg-name')) throw new Error('target fields not inside the dropdown');
+  if (!w.document.querySelector('#tab-body #tg-list')) throw new Error('target list missing above the dropdown');
+  if ((bore.plan.targets || []).length && td.hasAttribute('open')) throw new Error('target form should start collapsed when targets exist');
+  HB.renderBore(bore, { tab: 'utilities' });
+  const ud = w.document.querySelector('#tab-body details.add-drop');
+  if (!ud || !ud.querySelector('#ut-name')) throw new Error('utility add form is not a dropdown');
+  if ((bore.utilities || []).length && ud.hasAttribute('open')) throw new Error('utility form should start collapsed when crossings exist');
+});
+
+ok('utility alert radius draws a clearance window on the profile', () => {
+  const ut = bore.utilities[0];
+  ut.radius = 8;
+  HB.renderBore(bore, { tab: 'plan' });
+  if (!w.document.querySelectorAll('#plan-profile ellipse.ut-window').length) throw new Error('no clearance window drawn for a filled alert radius');
+  ut.radius = 0;
+  HB.renderBore(bore, { tab: 'plan' });
+  if (w.document.querySelectorAll('#plan-profile ellipse.ut-window').length) throw new Error('window drawn when radius is 0');
 });
 
 ok('map re-fits when the device resizes', async () => {

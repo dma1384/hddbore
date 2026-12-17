@@ -939,8 +939,19 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .profile-svg .mk-entry { fill: var(--green); }
 .profile-svg .mk-exit { fill: var(--red); }
 .profile-svg .mk-lbl { fill: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .5px; }
+/* collapsible add-forms (crossing targets + utility crossings) */
+details.add-drop { border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; background: var(--field); }
+details.add-drop > summary { list-style: none; cursor: pointer; padding: 11px 13px; font-weight: 700; display: flex; align-items: center; user-select: none; }
+details.add-drop > summary::-webkit-details-marker { display: none; }
+details.add-drop > summary::after { content: '\25BE'; margin-left: auto; transition: transform .15s ease; color: var(--muted, #667); }
+details.add-drop[open] > summary::after { transform: rotate(180deg); }
+details.add-drop > .add-body { padding: 2px 13px 13px; }
+
 .profile-svg .ut-drop { stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .7; }
 .profile-svg .ut-lbl { font-size: 10px; font-weight: 700; }
+/* utility alert-radius "clearance window" (BoreWise-style, profile) */
+.profile-svg .ut-window { fill: rgba(224, 82, 82, .10); stroke: #e05252; stroke-width: 1.2; pointer-events: all; }
+.profile-svg .ut-window.hit { fill: rgba(224, 82, 82, .24); stroke-width: 1.9; }
 .profile-svg .p-guide { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; opacity: .4; }
 .p-legend { display: flex; gap: 16px; margin-top: 6px; font-size: 12px; color: var(--muted); }
 .p-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -2272,8 +2283,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       };
     }
     function runLen() {
-      var el = cur && cur.querySelector('#as-run');
-      if (el && el.value !== '') return G.num(el.value, 0);
+      var v = saved['as-run'];                       // typed run survives step re-renders
+      if (v === undefined) { var el = cur && cur.querySelector('#as-run'); v = el ? el.value : ''; }
+      if (v !== '' && v != null) return G.num(v, 0);
       if (st.entryGPS && st.exitGPS) return +HB.dist(G.haversine(st.entryGPS, st.exitGPS), s.units).toFixed(1);
       return 0;
     }
@@ -2347,6 +2359,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       var stub = planStub();
       var b = HB.newBore({ name: 'Assisted bore', _inchUt: true });
       Object.assign(b.plan, stub.plan);
+      if (saved['as-run'] !== undefined && saved['as-run'] !== '') b.plan._runManual = true;
       var angV = saved['as-angle'];
       var spc = G.startPlan(b);
       var blankAng = (angV === undefined || angV === '');
@@ -2459,7 +2472,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.16.19';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.20';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -2998,7 +3011,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       var anchored = origin !== DEMO_ORIGIN;
 
       var b1 = HB.newBore({
-        _inchUt: true,
+        _inchUt: true, _demo: true,
         name: 'Georges River crossing',
         site: 'Sans Souci Creek',
         customer: 'Sydney Water',
@@ -3038,7 +3051,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
       b1.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b1, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
 
       var b2 = HB.newBore({
-        _inchUt: true,
+        _inchUt: true, _demo: true,
         name: 'Princes Hwy casing',
         site: 'Ultimo',
         customer: 'Transport NSW',
@@ -3492,6 +3505,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
         '<div class="panel span2">' +
           '<h3 class="panel-title">Crossing targets \u2014 creeks, rivers, buildings\u2026</h3>' +
+          '<div id="tg-list"></div>' +
+          '<details class="add-drop"' + ((b.plan.targets || []).length ? '' : ' open') + '><summary>+ Add crossing target</summary><div class="add-body">' +
           '<div class="grid2">' +
             '<label class="field"><span>Name</span><input class="input" id="tg-name" placeholder="e.g. Smiths Creek"></label>' +
             '<label class="field"><span>Type</span><select class="input" id="tg-type">' +
@@ -3513,7 +3528,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
             '<button class="btn small" id="tg-gps">Use my location</button>' +
           '</div>' +
           '<button class="btn primary" id="tg-add">+ Add target</button>' +
-          '<div id="tg-list"></div>' +
+          '</div></details>' +
           '<p class="hint">Give the <b>actual depth</b> of the creek/road/feature and the <b>minimum depth required below it</b> \u2014 the design depth is the sum (leave the feature blank and type the required depth directly). The design curve is laid <b>through</b> every target: the bore passes exactly the design depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
         '</div>' +
 
@@ -4225,7 +4240,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
         '). Verify the locate and slow down.';
     }).join('<br>') + '</div>' : '') + '<div class="tab-grid">' +
         '<div class="panel">' +
-          '<h3 class="panel-title">Add a utility crossing</h3>' +
+          '<details class="add-drop"' + ((b.utilities || []).length ? '' : ' open') + '><summary>+ Add utility crossing</summary><div class="add-body">' +
           '<label class="field"><span>Name / description</span><input class="input" id="ut-name" placeholder="e.g. 150 sewer main"></label>' +
           '<label class="field"><span>Type</span><select class="input" id="ut-type">' +
             Object.keys(HB.UTIL_TYPES).map(function (k) {
@@ -4256,6 +4271,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           '</div>' +
           '<button class="btn primary" id="ut-add" style="width:100%">+ Add utility</button>' +
           '<p class="hint">Choose whether the bore passes <b>under</b> or <b>over</b> the utility and set the cover between them — the app then works out the bore depth needed, the clearance and flags any clash. Pin a GPS to place it at its real-world position.</p>' +
+          '</div></details>' +
         '</div>' +
         '<div class="panel">' +
           '<h3 class="panel-title">Crossings <span class="pill" id="ut-count"></span></h3>' +
@@ -5175,6 +5191,25 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 
     // ---- utilities ----
     if ((bore.utilities || []).length && (opts.showUtilities !== false)) {
+      // Alert-radius "clearance windows" (BoreWise-style): a TRUE circle of
+      // the utility's radius around its station+depth — the profile's unequal
+      // x/y scales stretch it into the tall window ellipse. Fills in only
+      // when the radius field is set (0 = off).
+      var hasWin = false;
+      bore.utilities.forEach(function (ut) {
+        var rU = G.num(ut.radius, 0);
+        if (rU <= 0) return;
+        var wx = X(G.num(ut.station, 0));
+        if (wx < padL - 2 || wx > padL + plotW + 2) return;
+        var wy = Y(G.inchTo(bore.units || 'm', G.num(ut.depth, 0)));
+        var wrx = Math.max(3, (rU / total) * plotW);
+        var wry = Math.max(3, (rU / maxD) * plotH);
+        var pr = G.utilityProximity(bore, ut);
+        hasWin = true;
+        svg.push('<ellipse cx="' + wx.toFixed(1) + '" cy="' + wy.toFixed(1) + '" rx="' + wrx.toFixed(1) + '" ry="' + wry.toFixed(1) + '" class="ut-window' + (pr && pr.hit ? ' hit' : '') + '">' +
+          '<title>' + HB.esc(ut.name) + ' \u00B7 alert radius ' + HB.fmt.len(rU, u, 1) +
+          (pr && isFinite(pr.dist) ? ' \u00B7 path passes ' + HB.fmt.len(pr.dist, u, 1) + ' away' + (pr.hit ? ' \u2014 INSIDE the radius' : '') : '') + '</title></ellipse>');
+      });
       bore.utilities.forEach(function (ut) {
         var ty = HB.UTIL_TYPES[ut.type] || HB.UTIL_TYPES.other;
         var ux = X(G.num(ut.station, 0));
@@ -5186,6 +5221,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
           svg.push('<text x="' + ux + '" y="' + (uy - 9) + '" class="ut-lbl" text-anchor="middle" fill="' + ty.color + '">' + HB.esc(ut.name) + '</text>');
         }
       });
+      if (hasWin && !opts.compact) {   // legend chip, top-left (caption keeps the top-right)
+        svg.push('<ellipse cx="' + (padL + 7) + '" cy="' + (padT - 16) + '" rx="4.5" ry="7" class="ut-window"/>' +
+          '<text x="' + (padL + 17) + '" y="' + (padT - 12.5) + '" class="axl">alert radius window</text>');
+      }
     }
 
     // ---- actual path ----

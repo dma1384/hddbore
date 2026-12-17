@@ -226,6 +226,8 @@
 
         '<div class="panel span2">' +
           '<h3 class="panel-title">Crossing targets \u2014 creeks, rivers, buildings\u2026</h3>' +
+          '<div id="tg-list"></div>' +
+          '<details class="add-drop"' + ((b.plan.targets || []).length ? '' : ' open') + '><summary>+ Add crossing target</summary><div class="add-body">' +
           '<div class="grid2">' +
             '<label class="field"><span>Name</span><input class="input" id="tg-name" placeholder="e.g. Smiths Creek"></label>' +
             '<label class="field"><span>Type</span><select class="input" id="tg-type">' +
@@ -247,7 +249,7 @@
             '<button class="btn small" id="tg-gps">Use my location</button>' +
           '</div>' +
           '<button class="btn primary" id="tg-add">+ Add target</button>' +
-          '<div id="tg-list"></div>' +
+          '</div></details>' +
           '<p class="hint">Give the <b>actual depth</b> of the creek/road/feature and the <b>minimum depth required below it</b> \u2014 the design depth is the sum (leave the feature blank and type the required depth directly). The design curve is laid <b>through</b> every target: the bore passes exactly the design depth at that distance, and rods whose pitch exceeds max rod bend because of it get flagged in the schedule.</p>' +
         '</div>' +
 
@@ -959,7 +961,7 @@
         '). Verify the locate and slow down.';
     }).join('<br>') + '</div>' : '') + '<div class="tab-grid">' +
         '<div class="panel">' +
-          '<h3 class="panel-title">Add a utility crossing</h3>' +
+          '<details class="add-drop"' + ((b.utilities || []).length ? '' : ' open') + '><summary>+ Add utility crossing</summary><div class="add-body">' +
           '<label class="field"><span>Name / description</span><input class="input" id="ut-name" placeholder="e.g. 150 sewer main"></label>' +
           '<label class="field"><span>Type</span><select class="input" id="ut-type">' +
             Object.keys(HB.UTIL_TYPES).map(function (k) {
@@ -990,6 +992,7 @@
           '</div>' +
           '<button class="btn primary" id="ut-add" style="width:100%">+ Add utility</button>' +
           '<p class="hint">Choose whether the bore passes <b>under</b> or <b>over</b> the utility and set the cover between them — the app then works out the bore depth needed, the clearance and flags any clash. Pin a GPS to place it at its real-world position.</p>' +
+          '</div></details>' +
         '</div>' +
         '<div class="panel">' +
           '<h3 class="panel-title">Crossings <span class="pill" id="ut-count"></span></h3>' +

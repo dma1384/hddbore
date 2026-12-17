@@ -217,8 +217,9 @@
       };
     }
     function runLen() {
-      var el = cur && cur.querySelector('#as-run');
-      if (el && el.value !== '') return G.num(el.value, 0);
+      var v = saved['as-run'];                       // typed run survives step re-renders
+      if (v === undefined) { var el = cur && cur.querySelector('#as-run'); v = el ? el.value : ''; }
+      if (v !== '' && v != null) return G.num(v, 0);
       if (st.entryGPS && st.exitGPS) return +HB.dist(G.haversine(st.entryGPS, st.exitGPS), s.units).toFixed(1);
       return 0;
     }
@@ -292,6 +293,7 @@
       var stub = planStub();
       var b = HB.newBore({ name: 'Assisted bore', _inchUt: true });
       Object.assign(b.plan, stub.plan);
+      if (saved['as-run'] !== undefined && saved['as-run'] !== '') b.plan._runManual = true;
       var angV = saved['as-angle'];
       var spc = G.startPlan(b);
       var blankAng = (angV === undefined || angV === '');
@@ -404,7 +406,7 @@
 
   // angle readout: percent-first (default) or degrees
   HB.anglePct = function () { return (HB.store.data.settings || {}).anglePct !== false; };
-  HB.version = '2026.12.16.19';   // shown in Settings → diagnostics; check it when "nothing changed"
+  HB.version = '2026.12.16.20';   // shown in Settings → diagnostics; check it when "nothing changed"
   // fresh, high-accuracy fixes only — never a cached low-accuracy one
   HB.geoOpts = function () { return { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }; };
   // recommended final-hole size: 1.5× the product ⌀ (rounded to ½ in)
@@ -943,7 +945,7 @@
       var anchored = origin !== DEMO_ORIGIN;
 
       var b1 = HB.newBore({
-        _inchUt: true,
+        _inchUt: true, _demo: true,
         name: 'Georges River crossing',
         site: 'Sans Souci Creek',
         customer: 'Sydney Water',
@@ -983,7 +985,7 @@
       b1.utilities.forEach(function (ut) { var ll = G.stationToLatLng(b1, ut.station); if (ll) ut.gps = { lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6) }; });
 
       var b2 = HB.newBore({
-        _inchUt: true,
+        _inchUt: true, _demo: true,
         name: 'Princes Hwy casing',
         site: 'Ultimo',
         customer: 'Transport NSW',
